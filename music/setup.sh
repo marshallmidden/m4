@@ -132,6 +132,8 @@ check() {
 SFIZZ_SRC_URL="https://github.com/sfztools/sfizz"
 SFIZZ_SRC_COMMIT="f5c6e29"
 fetch_sfizz() {
+    # numpy needed by "waveform" display on mp4's.
+    /usr/local/bin/python3 -m pip install "numpy<2"
     say_head "Building sfizz_render from source (git $SFIZZ_SRC_COMMIT)"
     if tool_ok sfizz_render && [ "$FORCE" -eq 0 ]; then
         say_ok "sfizz_render already available; skip (--force to re-fetch)"
@@ -143,7 +145,7 @@ fetch_sfizz() {
             return 1
         fi
     done
-    tmp="$(mktemp -d)"
+    tmp="/Users/m4/Desktop/saved-m4-stuff/src"
     git clone --recursive "$SFIZZ_SRC_URL" "$tmp/sfizz" >/dev/null 2>&1 \
         || { echo "  FAILED to clone sfizz (network/ GitHub?)."; rm -rf "$tmp"; return 1; }
     git -C "$tmp/sfizz" checkout "$SFIZZ_SRC_COMMIT" >/dev/null 2>&1 \
@@ -160,7 +162,6 @@ fetch_sfizz() {
     mkdir -p "$BINDIR"
     cp "$tmp/build/library/bin/sfizz_render" "$BINDIR/sfizz_render"
     chmod +x "$BINDIR/sfizz_render"
-    rm -rf "$tmp"
     say_ok "installed $BINDIR/sfizz_render (verify: $BINDIR/sfizz_render --help)"
 }
 
@@ -255,10 +256,11 @@ print_notes() {
 Hand-built binaries (in ~/bin) -- not fetchable as releases; build recipes:
 
 fluidsynth (patched stdin renderer, REQUIRED for make mp4):
+	sudo port install libsndfile
 	cd /Users/m4/src/fluidsynth.m4-editing
 	mkdir -p build-x86_64
     #-OLD- build:   cmake -S . -B build2 -DBUILD_SHARED_LIBS=OFF
-	cmake -S . -B build-x86_64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_PREFIX_PATH=/opt/local
+	cmake -S . -B build-x86_64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_PREFIX_PATH=/opt/local -Denable-libsndfile=ON
 	cmake --build build-x86_64 -j "$(sysctl -n hw.ncpu)"
 	install -m 755 build-x86_64/src/fluidsynth "$HOME/bin/fluidsynth"
 	find . -name GeneralUser.sf2
@@ -268,16 +270,15 @@ fluidsynth (patched stdin renderer, REQUIRED for make mp4):
     stock fluidsynth fails ("No midi file specified!") -- the m4 build is required.
 
 ffmpeg & ffprobe (source-built 9.0.1 with text-rendering filters):
-
-    git clone -b n9.0.1 --depth 1 https://git.ffmpeg.org/ffmpeg.git ffmpeg
-    cd ffmpeg
-    export PKG_CONFIG_PATH="/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig"
-    sudo port install pkgconfig nasm yasm x264 x265 libvpx lame libopus libass freetype harfbuzz fontconfig
-    ./configure --prefix="$HOME" --extra-cflags="-I/opt/local/include" --extra-ldflags="-L/opt/local/lib" --extra-libs="-lpthread -lm -lz" --enable-gpl --enable-version3 --enable-nonfree --cc=clang --enable-videotoolbox --enable-audiotoolbox --enable-libx264 --enable-libx265 --enable-libvpx --enable-libmp3lame --enable-libopus --enable-libass --enable-libfreetype --enable-libharfbuzz --enable-fontconfig --disable-doc --disable-htmlpages --disable-manpages --disable-debug
-    make -j"$(sysctl -n hw.ncpu)"
-    make install
-    which -a ffmpeg ffprobe
-    ffmpeg -hide_banner -filters | grep -E ' (ass|drawtext|subtitles) '
+	git clone -b n9.0.1 --depth 1 https://git.ffmpeg.org/ffmpeg.git ffmpeg
+	cd ffmpeg
+	export PKG_CONFIG_PATH="/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig"
+	sudo port install pkgconfig nasm yasm x264 x265 libvpx lame libopus libass freetype harfbuzz fontconfig
+	./configure --prefix="$HOME" --extra-cflags="-I/opt/local/include" --extra-ldflags="-L/opt/local/lib" --extra-libs="-lpthread -lm -lz" --enable-gpl --enable-version3 --enable-nonfree --cc=clang --enable-videotoolbox --enable-audiotoolbox --enable-libx264 --enable-libx265 --enable-libvpx --enable-libmp3lame --enable-libopus --enable-libass --enable-libfreetype --enable-libharfbuzz --enable-fontconfig --disable-doc --disable-htmlpages --disable-manpages --disable-debug
+	make -j"$(sysctl -n hw.ncpu)"
+	make install
+	which -a ffmpeg ffprobe
+	ffmpeg -hide_banner -filters | grep -E ' (ass|drawtext|subtitles) '
     #-OLD- /tmp/ffmpeg-9.0.1 built with:
     #-OLD-   --enable-libass --enable-libfreetype --enable-libharfbuzz
     #-OLD-   --enable-fontconfig --enable-libx264 (plus x265/vpx/mp3lame/opus/
@@ -285,7 +286,7 @@ ffmpeg & ffprobe (source-built 9.0.1 with text-rendering filters):
     notes: brew ffmpeg build has NO ass/drawtext/subtitles filters, so gcs2youtube's
            ASS overlay fails -- the custom build is required.
 
-sfizz_render (already handled by --sfizz on macOS; Linux needs source build):
+sfizz_render (handled by ./setup.sh--sfizz on macOS; Linux needs source build):
     see music/SFZ.md / sfztools docs. CLI: sfizz_render --sfz X.sfz
       --midi in.mid --wav out.wav. The VPO .sfz scripts are machine-independent.
 
@@ -296,6 +297,16 @@ ps2pdf / gs (ghostscript 10.07.1 via brew):
 csvmidi / abcmidi (MIDI converters):
     built from the in-repo source trees music/abcmidi-m4-64 or from the
     standard abcmidi distro; the m4 builds live at ~/bin/csvmidi.
+	cd /Users/m4/LEARNING/src/github.com/m4/music/csvmidi-m4-64
+	make clean
+	make -j 4
+	make install
+
+abcm2ps (ABC music format to postscript - display music)
+	cd /Users/m4/LEARNING/src/github.com/m4/music/abcm2ps
+	./AAA.run	# Modified "configure" file.
+	make -j 4
+	make install
 
 YouTube upload credential:
     put the OAuth2 client JSON at ~/.config/youtube/client_secrets.json
