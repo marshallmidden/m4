@@ -255,20 +255,35 @@ print_notes() {
 Hand-built binaries (in ~/bin) -- not fetchable as releases; build recipes:
 
 fluidsynth (patched stdin renderer, REQUIRED for make mp4):
-    source:  /Users/m4/src/fluidsynth.m4-editing  (patch vendor'd in-tree)
-             also saved-m4-stuff/src/fluidsynth.m4-editing
-    build:   cmake -S . -B build2 -DBUILD_SHARED_LIBS=OFF
-             copy the resulting fluidsynth binary to ~/bin
+	cd /Users/m4/src/fluidsynth.m4-editing
+	mkdir -p build-x86_64
+    #-OLD- build:   cmake -S . -B build2 -DBUILD_SHARED_LIBS=OFF
+	cmake -S . -B build-x86_64 -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_PREFIX_PATH=/opt/local
+	cmake --build build-x86_64 -j "$(sysctl -n hw.ncpu)"
+	install -m 755 build-x86_64/src/fluidsynth "$HOME/bin/fluidsynth"
+	find . -name GeneralUser.sf2
+	sudo mkdir -p /usr/local/share/soundfonts
+	sudo ln -sf "/Users/m4/LEARNING/src/GeneralUser_GS/GeneralUser_GS.sf2" /usr/local/share/soundfonts/default.sf2
     patch notes: music/DEVIN-2026-03-23.md; golang: fluid_cmd_handler_set_renderer().
     stock fluidsynth fails ("No midi file specified!") -- the m4 build is required.
 
-ffmpeg/ffprobe (source-built 9.0.1 with text-rendering filters):
-    /tmp/ffmpeg-9.0.1 built with:
-      --enable-libass --enable-libfreetype --enable-libharfbuzz
-      --enable-fontconfig --enable-libx264 (plus x265/vpx/mp3lame/opus/
-       videotoolbox/audiotoolbox)
-    the brew ffmpeg build has NO ass/drawtext/subtitles filters, so gcs2youtube's
-    ASS overlay fails -- the custom build is required.
+ffmpeg & ffprobe (source-built 9.0.1 with text-rendering filters):
+
+    git clone -b n9.0.1 --depth 1 https://git.ffmpeg.org/ffmpeg.git ffmpeg
+    cd ffmpeg
+    export PKG_CONFIG_PATH="/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig"
+    sudo port install pkgconfig nasm yasm x264 x265 libvpx lame libopus libass freetype harfbuzz fontconfig
+    ./configure --prefix="$HOME" --extra-cflags="-I/opt/local/include" --extra-ldflags="-L/opt/local/lib" --extra-libs="-lpthread -lm -lz" --enable-gpl --enable-version3 --enable-nonfree --cc=clang --enable-videotoolbox --enable-audiotoolbox --enable-libx264 --enable-libx265 --enable-libvpx --enable-libmp3lame --enable-libopus --enable-libass --enable-libfreetype --enable-libharfbuzz --enable-fontconfig --disable-doc --disable-htmlpages --disable-manpages --disable-debug
+    make -j"$(sysctl -n hw.ncpu)"
+    make install
+    which -a ffmpeg ffprobe
+    ffmpeg -hide_banner -filters | grep -E ' (ass|drawtext|subtitles) '
+    #-OLD- /tmp/ffmpeg-9.0.1 built with:
+    #-OLD-   --enable-libass --enable-libfreetype --enable-libharfbuzz
+    #-OLD-   --enable-fontconfig --enable-libx264 (plus x265/vpx/mp3lame/opus/
+    #-OLD-    videotoolbox/audiotoolbox)
+    notes: brew ffmpeg build has NO ass/drawtext/subtitles filters, so gcs2youtube's
+           ASS overlay fails -- the custom build is required.
 
 sfizz_render (already handled by --sfizz on macOS; Linux needs source build):
     see music/SFZ.md / sfztools docs. CLI: sfizz_render --sfz X.sfz
