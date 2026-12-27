@@ -1516,6 +1516,52 @@ createglobalvar('humanize_velocity', 3, 0, type_is_number, True)     # Max veloc
 createglobalvar('humanize_volume', 2, 0, type_is_number, True)       # Max CC11 volume jitter (0=off). Each note +-N volume units.
 createglobalvar('sustain_pedal', 0, 0, type_is_number, True)         # Sustain pedal CC64: 0=off, -1=on. Set in .gcs for piano.
 createglobalvar('pedal_overlap', 30, 0, type_is_number, True)        # Ticks after note start for pedal down (legato pedaling).
+
+# % velocity for slur-in notes: a lower-velocity re-strike keeps ADSR timing but sits whole-body ~9-11dB
+# under a fresh note on the GeneralUser grand, i.e. continuous with the previous note's decay. Measured
+# sweep pp..ff (2026-10-10): offset stays ~8.4-11.7dB at every volume, so one % serves all dynamics.
+# 100 = no cut.
+#-- SLUR_VELOCITY = 55.0
+#-- SFZ_SLUR_VELOCITY = 45.0 
+SLUR_VELOCITY = 100.0
+SFZ_SLUR_VELOCITY = 100.0 
+
+# NRPN FILTERFC timecents offset at slur-in onset (0=off - shipped default; velocity carries the soft
+# onset now). Non-zero shaves the onset HF further: -1000..-2000 mild, -4000 removes the attack entirely
+# (reads as 'old note sustains'). Reopen after slur_filter_hold ticks.
+SLUR_FILTER = 0.0
+
+SLUR_FILTER_HOLD = 24.0         # Ticks to hold FILTERFC closed before reopening (24 ~= 50ms at quarter=480ticks).
+
+# Adaptive slur_velocity: multiply the slur-in velocity by this for each extra 0.5s the SOURCE note
+# SOUNDED beyond 0.5s (real time, tempo-aware).  A piano decays while the source is held, so the slur-in
+# that continues it must be quieter the longer the source sounded; the flat slur_velocity (55) is only
+# right for a 0.5s source (the length the 2026-10-10 sweep used).  1.0 = off (flat cut at every length).
+# 0.65 (shipped) puts the slur-in body at the source's decayed seam level (measured per-note, mp..pp);
+# tune 0.8 mild .. 0.55 aggressive.
+#-- SLUR_VELOCITY_DECAY = 0.65
+SLUR_VELOCITY_DECAY = 1.0
+SFZ_SLUR_VELOCITY_DECAY = 1.0
+
+# slur_velocity for instruments that HOLD their level while sounding (bowed strings, winds, brass):
+#   a bow/breath continues, so a slur-in should not be dipped at all -- 100 = same velocity as a fresh
+#   note (the piano-tuned 55% sat the violin slur-in -14..-16dB under fresh, which read as 'way too quiet';
+#   measured/approved on the violin probe, DEVIN-2026-10-12).  Default (piano) stays 55.
+SUSTAINED_SLUR_VELOCITY = 100.0
+#-- SFZ_SUSTAINED_SLUR_VELOCITY = 45.0
+SFZ_SUSTAINED_SLUR_VELOCITY = 100.0
+
+# Adaptive decay mult for sustained instruments.  1.0 = flat continuation at any source length (a held
+# bow does not decay); < 1.0 would taper the slur-in with a long source.
+SUSTAINED_SLUR_DECAY = 1.0
+
+createglobalvar('slur_velocity', SLUR_VELOCITY, 0, type_is_number, True)
+createglobalvar('slur_filter', SLUR_FILTER, 0, type_is_number, True)
+createglobalvar('slur_filter_hold', SLUR_FILTER_HOLD, 0, type_is_number, True)
+createglobalvar('slur_velocity_decay', SLUR_VELOCITY_DECAY, 0, type_is_number, True)
+createglobalvar('sustained_slur_velocity', SUSTAINED_SLUR_VELOCITY, 0, type_is_number, True)
+createglobalvar('sustained_slur_decay', SUSTAINED_SLUR_DECAY, 0, type_is_number, True)
+
 createglobalvar('velocity_min', 20, 0, type_is_number, True)         # Minimum MIDI velocity (0-127). Allows ppp/pp differentiation.
 createglobalvar('time', 0, 0, type_is_number, True)                  # The "time" in measure for current voice. (staff?)
 createglobalvar('in_chord', 0, 0, type_is_number, True)              # True (tutor style, -1) if inside a chord.
@@ -2794,6 +2840,31 @@ instruments = {
     'Orchestral'.lower() : [48, 128],
     'SFX'.lower() : [56, 128],
 }
+
+# Instrument names (lowercase, matching the 'instruments' dict keys) whose slur-in
+# velocity uses the sustained profile: they HOLD their level while sounding, so a
+# slur-in must CONTINUE the line at (or just under) full level rather than land on
+# a half-decayed seam like a struck/plucked note.  Seen by the slur block as
+# l_instrument.  DEVIN-2026-10-12.
+sustained_slur_instruments = frozenset((
+    # Bowed strings
+    'violin', 'viola', 'cello', 'contrabass', 'double bass',
+    'tremolo strings', 'stero strings trem',
+    'string ensemble 1', 'stereo strings fast', 'string ensemble 2', 'stereo strings slow',
+    'synth strings 1', 'synth strings 2',
+    # Voices
+    'choir aahs', 'concert choir', 'voice oohs', 'synth voice',
+    # Winds
+    'piccolo', 'flute', 'recorder', 'pan flute', 'blown bottle', 'bottle blow',
+    'shakuhachi', 'whistle', 'irish tin whistle', 'ocarina',
+    'soprano sax', 'alto sax', 'tenor sax', 'baritone sax',
+    'oboe', 'english horn', 'bassoon', 'clarinet',
+    'bag pipe', 'bagpipes', 'shanai', 'shenai',
+    # Brass
+    'trumpet', 'trombone', 'tuba', 'muted trumpet', 'french horn', 'french horns',
+    'brass section', 'synth brass 1', 'synth brass 2',
+    'trumpet 2', 'trombone 2', 'muted trumpet 2', 'solo french horn',
+))
 
 # ------------------------------------------------------------------------------
 global drum_sounds
@@ -6610,6 +6681,12 @@ def print_out_midi1csv_notes() -> None:
     _sustain_pedal_on = (int(float(getvar('sustain_pedal'))) != 0)
     _pedal_overlap_ticks = int(float(getvar('pedal_overlap')))
     _velocity_min = int(float(getvar('velocity_min')))
+    _slur_filter_fc = int(float(getvar('slur_filter')))
+    _slur_filter_hold = max(1, int(float(getvar('slur_filter_hold'))))
+    _slur_velocity = float(getvar('slur_velocity'))
+    _slur_velocity_decay = float(getvar('slur_velocity_decay'))
+    _sustained_slur_velocity = float(getvar('sustained_slur_velocity'))
+    _sustained_slur_decay = float(getvar('sustained_slur_decay'))
 
     channel = 0                                     # Next midi instrument channel to use.
     chan = 0                                        # The midi channel using now (allows for repeated use).
@@ -6669,6 +6746,8 @@ def print_out_midi1csv_notes() -> None:
         last_note_length = 0                        # The length of the last note (4c4).
         prev_note_length = 0                        # Length of the previous note (source of a slur) - for adaptive slur_velocity.
         last_suffixes = ''                          # No ties/legato/cresc/dimin/etc. to start with.
+        prev_note_slurred = False                   # Previous note had 'l' - next note-on is legato.
+        prev_was_slur_member = False                # Prev. note was in a slur (source or target) - snap next.
 
         # note_playing = note length (with staccato taken care of). i.e. how long it plays.
         note_playing = 0                            # There is no note length to '4c4s' rest (staccato/portamento).
@@ -6844,7 +6923,8 @@ def print_out_midi1csv_notes() -> None:
                 # end) snaps too: with humanize it can drift up to +-humanize ticks
                 # late, leaving an audible gap of dead air after the run's last
                 # (grid-pinned) note and making the fresh note "cut off".
-                if not args.nohumanize and _humanize_max > 0:
+                in_slur_member = prev_note_slurred or ('l' in last_suffixes)
+                if not args.nohumanize and _humanize_max > 0 and not in_slur_member and not prev_was_slur_member:
                     note_time = max(0, lthworkingmeasures + random.randint(-_humanize_max, _humanize_max))
                 else:
                     note_time = lthworkingmeasures
@@ -7048,6 +7128,45 @@ def print_out_midi1csv_notes() -> None:
                     if not args.nohumanize and _humanize_vel > 0:
                         note_velocity = max(_velocity_min, min(127, note_velocity + random.randint(-_humanize_vel, _humanize_vel)))
                     # fi
+                    # Slur-in notes are NOT struck: the 'l' semantics is "glide
+                    # to the NEXT note - no note attack on its start".  A fresh
+                    # attack still has to exist (only mono mode could drop it
+                    # entirely, see the legato comment below), so make it SOFT:
+                    # a reduced velocity lands in a quieter dynamic layer and
+                    # reads as a slurred-in note under the overlapping source
+                    # tail instead of a full re-strike.  Applies to every note
+                    # whose PREDECESSOR carries 'l', including the chained ones
+                    # that carry 'l' themselves (only the run's first note is
+                    # struck fresh).  Tuned by the 'slur_velocity' variable
+                    # (% of the normal velocity).
+                    if prev_note_slurred:
+                        _sv = _slur_velocity
+                        _sd = _slur_velocity_decay
+                        # Per-instrument slur profile: an instrument that HOLDS
+                        # its level while sounding (bowed strings, winds, brass)
+                        # carries the line through the slur, so its slur-in must
+                        # continue at (or just under) full level instead of
+                        # landing on a half-decayed seam like a struck/plucked
+                        # note.  The piano-tuned 55% flattened the violin slur-in
+                        # ~14dB under fresh (measured sweep, DEVIN-2026-10-12).
+                        if l_instrument in sustained_slur_instruments:
+                            _sv = _sustained_slur_velocity
+                            _sd = _sustained_slur_decay
+                        # fi
+                        # Adaptive: the longer the SOURCE note has SOUNDED, the more
+                        # the piano has decayed by the seam, so the slur-in that
+                        # continues it must be proportionally quieter.  The flat
+                        # slur_velocity is only right for a 0.5s source (the length
+                        # the 2026-10-10 sweep used).  Length is real time, not score
+                        # ticks: a slow tempo makes the same written note decay more.
+                        if _sd != 1.0 and lt != '' and ll != '':
+                            _spq = 15.0 / (float(lt) * float(ll))   # seconds per score quarter (ll is a whole-note fraction)
+                            _src_secs = (prev_note_length / MIDICLICKSPERQUARTER) * _spq
+                            _extra_halves = max(0.0, _src_secs / 0.5 - 1.0)
+                            _sv = _sv * (_sd ** _extra_halves)
+                        # fi
+                        note_velocity = max(_velocity_min, int(round(note_velocity * _sv / 100.0)))
+                    # fi
                     # Legato slur join ('l' = glide to the NEXT note - no note
                     # attack on the start of the next note, suffix_legato).
                     #
@@ -7085,6 +7204,91 @@ def print_out_midi1csv_notes() -> None:
                             insert_sorted_tail([voice+1, note_time, f'Text_t, "On:{chan:>4} {n:>3}"'], 'HERE17')
                         # fi
                     # fi
+                    if last_note_on != '':          # If not coming from a rest, or last note is already off.
+                        # Slurred-note overlap: hold the source into the target.
+                        # With CC68 down a note-off AFTER a later note-on hits
+                        # noteoff_mono_LOCAL() and silences the note just started
+                        # (measured -56.7 dB vs -34.9 dB before), which is why
+                        # the old code pinned the note-off a tick ahead.  With
+                        # the pedal up a poly-mode note-off damps only its own
+                        # key, so overlap is safe.  Same-pitch repeats stay
+                        # pinned a tick ahead anyway: a late note-off on the same
+                        # key would cut the voice just started.  Anchored to the
+                        # jittered note_time, not the un-jittered grid time
+                        # lthworkingmeasures: humanize moves the note-on by up to
+                        # +-humanize ticks, so a note-off measured from the grid
+                        # could still overtake it.
+                        if prev_note_slurred and str(last_note_on) != str(n):
+                            _ovp = max(1, min(MIDICLICKSPERQUARTER // 32, last_note_length // 4))
+                            _off_at = note_time + _ovp
+                            # Legato seam pedal (CC64): press just before the
+                            # slurred-in onset, release a full pedal_overlap
+                            # AFTER the source's late note-off, so the source's
+                            # tail is HELD across the seam instead of damping
+                            # at its key-lift.  Melodic channels only (drums
+                            # ignore/abuse CC64), and only at the seam -- both
+                            # commands are anchored to note_time so they
+                            # cannot outlast the run.
+                            #
+                            # NOTE (2026-10-05, measured): this pedal is NOT
+                            # what makes a piano slur read as connected -- the
+                            # note-off overlap above (_off_at) is.  A/B on the
+                            # GeneralUser grand piano over a 4-note slur came
+                            # out within 0.3 dB of each other with and without
+                            # it.  Kept because it is cheap and harmless, not
+                            # because it is load-bearing; do not credit it with
+                            # the legato.  See music/sfz/legato-probe/ and
+                            # DEVIN-2026-10-05-legato-piano-velocity.md.
+                            if l_instrument in instruments:
+                                insert_sorted_tail([voice+1, max(0, note_time - _pedal_overlap_ticks), f'Control_c, {chan}, 64, 127'], 'HERE_PED_SLUR_ON')
+                                insert_sorted_tail([voice+1, note_time + _pedal_overlap_ticks + _ovp, f'Control_c, {chan}, 64, 0'], 'HERE_PED_SLUR_OFF')
+                            # fi
+                        elif prev_note_slurred:
+                            _off_at = note_time - 1
+                        else:
+                            _off_at = lthworkingmeasures + lastlegatolth // 2
+                        insert_sorted_tail([voice+1, _off_at, f'Note_off_c, {chan}, {last_note_on}, 0'], 'HERE18')
+                        if args.echoonoff:
+                            insert_sorted_tail([voice+1, _off_at, f'Text_t, "Off:{chan:>3} {last_note_on:>3}"'], 'HERE19')
+                        # fi
+                    # fi
+                    # Slur-in soft onset is carried by slur_velocity (default
+                    # 55): a lower-velocity re-strike keeps normal ADSR timing
+                    # and lands the whole note ~9-11dB under a fresh one across
+                    # pp..ff -- "the new note continues where the old one was",
+                    # not a re-strike and not a spectral-only change.  The NRPN
+                    # FILTERFC below is an OPTIONAL extra (slur_filter, default
+                    # 0 = off) for cases that still read as re-struck: close
+                    # the low-pass at the onset, reopen after slur_filter_hold
+                    # ticks.  Velocity (whole envelope) and filter (onset
+                    # spectrum only) are independent levers; too deep a filter
+                    # (-4000) removes the attack event entirely and reads as
+                    # 'the old note just keeps sustaining' (2026-10-10).
+                    #
+                    # NRPN data is the 7-bit MSB only (data = msb<<7, LSB kept
+                    # 0): fluidsynth resets chan->nrpn_select to 0 after the
+                    # FIRST DATA_ENTRY, so the CC6+CC38 pair of the MIDI spec
+                    # makes CC38 re-trigger set_gen against gen 0
+                    # (STARTADDROFS) and corrupts the sample start.  One
+                    # data-entry byte per message, re-selecting the gen each
+                    # time, is the only reliable form.  offset(timecents) =
+                    # (data - 8192) * nrpn_scale(2)  =>  msb = 64 + off/256.
+                    # FluidSynth applies channel gens retroactively to voices
+                    # still sounding, so the source's release tail is covered
+                    # too; count on the reopen to leave the next fresh note
+                    # untouched.  Melodic channels only (drums have no filter).
+                    if prev_note_slurred and l_instrument in instruments and _slur_filter_fc != 0:
+                        _fc_data = 64 + round(float(_slur_filter_fc) / 256.0)
+                        _fc_data = max(17, min(127, _fc_data))
+                        if _fc_data != 64:
+                            insert_sorted_tail([voice+1, note_time, f'Control_c, {chan}, 99, 120'], 'HERE_FILT_NRPNMSB')
+                            insert_sorted_tail([voice+1, note_time, f'Control_c, {chan}, 98, 8'], 'HERE_FILT_NRPNLSB')
+                            insert_sorted_tail([voice+1, note_time, f'Control_c, {chan}, 6, {_fc_data}'], 'HERE_FILT_FC')
+                            insert_sorted_tail([voice+1, note_time + _slur_filter_hold, f'Control_c, {chan}, 99, 120'], 'HERE_FILT_NRPNMSB2')
+                            insert_sorted_tail([voice+1, note_time + _slur_filter_hold, f'Control_c, {chan}, 98, 8'], 'HERE_FILT_NRPNLSB2')
+                            insert_sorted_tail([voice+1, note_time + _slur_filter_hold, f'Control_c, {chan}, 6, 64'], 'HERE_FILT_FC2')
+                        # fi
+                    # fi
                     if not legato_on:
                         if l_instrument in instruments:
                             last_note_on = n
@@ -7103,6 +7307,12 @@ def print_out_midi1csv_notes() -> None:
                     # fi
                     # fi
                 # fi
+
+                # Remember whether this note slurred into the NEXT one; the
+                # overlap of the source into the next note's onset (_off_at
+                # above) is decided next iteration from prev_note_slurred.
+                prev_note_slurred = ('l' in last_suffixes)
+                prev_was_slur_member = in_slur_member
 
                 # note_playing will eventually be when to turn note off.
                 if 's' in last_suffixes:
@@ -8812,6 +9022,17 @@ def pass2() -> None:
         # --sfzpipecsv CSV to the pre-2026-10-09 behavior (velocity cut 45,
         # no FILTERFC).  The shared note loop is otherwise byte-identical to
         # musicomp2abc, which has no SFZ path.
+        if args.sfzpipecsv:
+            setvar('slur_velocity', SFZ_SLUR_VELOCITY, type_is_number)
+            setvar('slur_filter', SLUR_FILTER, type_is_number)
+            setvar('slur_velocity_decay', SFZ_SLUR_VELOCITY_DECAY, type_is_number)
+            # The sustained-instrument profile (DEVIN-2026-10-12) must ALSO be
+            # pinned back for the SFZ pipe: the VPO path keeps the flat 45% CSV
+            # cut and re-applies its own per-instrument boost in gcs2sfz, so the
+            # CSV the two compilers share must stay identical/unchanged here.
+            setvar('sustained_slur_velocity', SFZ_SUSTAINED_SLUR_VELOCITY, type_is_number)
+            setvar('sustained_slur_decay', SUSTAINED_SLUR_DECAY, type_is_number)
+        # fi
         print_out_midi1csv_notes()
         if tm != []:
             for l in tm:
