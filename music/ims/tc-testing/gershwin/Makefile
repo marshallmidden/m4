@@ -40,6 +40,24 @@ MC_ARGS ?= --platochars
 #-- MC_ARGS += --two		# Defined in imscomp/musicomp2abc
 #-- MC_ARGS += --sf /Users/m4/thisisthesoundfont.sf2
 #-----------------------------------------------------------------------------
+#-- SFZ (VPO sampler) pipeline: real orchestral samples via sfizz_render
+GCS2SFZ     = ../../../music/sfz/gcs2sfz
+SFZ_LIBDIR  = ../../../music/sfz/library/VPO
+SFZ_CSVDIR  = sfz-csv
+SFZ_MIXDIR  = sfz-mix
+WAV2WAVEFORM = ../../../wav2waveform
+FS2ASS      = ../../../fs2ass
+#-----------------------------------------------------------------------------
+# OS-specific settings for the GM fallback soundfont
+UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+    SOUNDFONT  = /Users/m4/src/GeneralUser/GeneralUser.sf2
+    FLUID_AUDIO = -a coreaudio
+else
+    SOUNDFONT  = /home/m4/src/GeneralUser_GS/GeneralUser.sf2
+    FLUID_AUDIO =
+endif
+#-----------------------------------------------------------------------------
 ABCM2PS	     = abcm2ps
 PS2PDF       = ps2pdf
 #-----------------------------------------------------------------------------
@@ -56,6 +74,36 @@ PS2PDF       = ps2pdf
 # -traditional-cpp	Enable some traditional CPP emulation.
 #
 CPP=gcc -E -x c -nostdinc -C -CC -Wno-error -Wno-extra -traditional-cpp
+#-----------------------------------------------------------------------------
+# SFZ (VPO sampler) pipeline: real orchestral samples via sfizz_render
+#   make sfz       - render SONGS to sfz-mix/*.wav
+#   make sfz-tests - render TESTS to sfz-mix/*.wav
+#   make sfz-all   - render SONGS+TESTS
+#   make sfz-mp4        / sfz-mp4-tests / sfz-mp4-all - encode to *-sfz.mp4
+#   make sfz-clean      - remove sfz-csv/ and sfz-mix/
+#
+# Per-piece flow:
+#   .gcs -> .E -> [imscomp --sfzpipecsv] -> sfz-csv/<piece>/*.csv
+#                                          -> [gcs2sfz]      -> sfz-mix/<piece>-sfz-mix.wav
+#                                          -> [ffmpeg]        -> <piece>-sfz.mp4
+# Instruments with no VPO mapping (e.g. default piano) are rendered through
+# fluidsynth + GeneralUser.sf2 (gcs2sfz --sf2) -- see music/sfz/gcs2sfz.
+#-----------------------------------------------------------------------------
+sfz-csv/%/.done: %.E ${IMSCOMP}
+	@mkdir -p $(dir $@)
+	@rm -f $(dir $@)*.csv
+	cd $(dir $@) && ../../${IMSCOMP} ${MC_ARGS} --sfzpipecsv $(CURDIR)/$*.E
+	@touch $@
+#-----------------------------------------------------------------------------
+sfz-mix/%-sfz-mix.wav: sfz-csv/%/.done $(CURDIR)/$(GCS2SFZ)
+	@mkdir -p $(dir $@)
+	"$(CURDIR)/$(GCS2SFZ)" "$(CURDIR)/$(SFZ_CSVDIR)/$*" \
+		--outdir "$(CURDIR)/$(SFZ_MIXDIR)" \
+		--sfzdir "$(CURDIR)/$(SFZ_LIBDIR)" \
+		--sf2 "$(SOUNDFONT)"
+#-----------------------------------------------------------------------------
+%-sfz.mp4: sfz-mix/%-sfz-mix.wav %.fs ${GCS2YOUTUBE} ${WAV2WAVEFORM} ${FS2ASS}
+	${GCS2YOUTUBE} -a "$<" -o "$@" "$*.fs" || (rm -f $@ ; exit 1)
 #-----------------------------------------------------------------------------
 .PRECIOUS: %.abc %.E %.csv
 .PRECIOUS: %_2.abc %_2.csv
@@ -115,6 +163,11 @@ help:
 	@echo '  mp4_2     - Make SONGS as YouTube (_2.mp4) output (musicomp2abc).'
 	@echo '  ps        - Make SONGS as postscript (.ps) output.'
 	@echo '  pdf       - Make SONGS as postscript (.pdf) output.'
+	@echo '  sfz       - Render SONGS to SFZ VPO mix WAV (sfz-mix/).'
+	@echo '  sfz-tests - Render TESTS to SFZ VPO mix WAV (sfz-mix/).'
+	@echo '  sfz-all   - Render SONGS+TESTS to SFZ VPO mix WAV (sfz-mix/).'
+	@echo '  sfz-mp4   - encode SONGS SFZ mixes to MP4 video.'
+	@echo '  sfz-clean - remove SFZ artifacts (sfz-csv/, sfz-mix/).'
 	@echo "songs: ${SONGS}"
 #-----------------------------------------------------------------------------
 .PHONY: all songs SONGS ${SONGS}
@@ -135,8 +188,31 @@ mp4: ${SONGS_MP4}
 .PHONY: mp4_2
 mp4_2: ${SONGS_2_MP4}
 #-----------------------------------------------------------------------------
+.PHONY: sfz
+sfz: ${SONGS:%=${SFZ_MIXDIR}/%-sfz-mix.wav}
+#-----------------------------------------------------------------------------
+.PHONY: sfz-tests
+sfz-tests: ${TESTS:%=${SFZ_MIXDIR}/%-sfz-mix.wav}
+#-----------------------------------------------------------------------------
+.PHONY: sfz-all
+sfz-all: ${SONGS:%=${SFZ_MIXDIR}/%-sfz-mix.wav} ${TESTS:%=${SFZ_MIXDIR}/%-sfz-mix.wav}
+#-----------------------------------------------------------------------------
+.PHONY: sfz-mp4
+sfz-mp4: ${SONGS:%=%-sfz.mp4}
+#-----------------------------------------------------------------------------
+.PHONY: sfz-mp4-tests
+sfz-mp4-tests: ${TESTS:%=%-sfz.mp4}
+#-----------------------------------------------------------------------------
+.PHONY: sfz-mp4-all
+sfz-mp4-all: ${SONGS:%=%-sfz.mp4} ${TESTS:%=%-sfz.mp4}
+#-----------------------------------------------------------------------------
+.PHONY: sfz-clean
+sfz-clean:
+	rm -rf ${SFZ_CSVDIR} ${SFZ_MIXDIR}
+	rm -f ${SONGS:%=%-sfz.mp4} ${TESTS:%=%-sfz.mp4}
+#-----------------------------------------------------------------------------
 .PHONY: clean
-clean:
+clean: sfz-clean
 	rm -f ${SONGS_FS} ${SONGS_2FS}
 	rm -f ${SONGS_ABC} ${SONGS_2ABC}
 	rm -f ${SONGS_PS} ${SONGS_2PS}
