@@ -38,6 +38,7 @@ VOICES =
 # [canon cloches]
 #? WHICH = "-D WHICH=12"
 #? VOICES = --voices 41..42
+#-- MEASURES = --measures=328..333,359..381,388..411
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Stringed instruments only.
 #? WHICH = "-D WHICH=1"
