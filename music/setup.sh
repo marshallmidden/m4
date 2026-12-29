@@ -266,6 +266,10 @@ fetch_effects() {
         rm -rf "$tmp"
         say_ok "installed $out ($credit)"
     done <<< "$EFFECTS_SOURCES"
+    # Fix canon - chatter at end of waveform.
+    cp $EFFECTS_DIR/canon.wav $EFFECTS_DIR/canon.wav.original
+    ffmpeg -y -i $EFFECTS_DIR/canon.wav.original -af "atrim=0:2.8,afade=t=out:st=2.2:d=0.6" $EFFECTS_DIR/canon.wav
+
     if [ "$missing" -gt 0 ]; then return 1; fi
 }
 
