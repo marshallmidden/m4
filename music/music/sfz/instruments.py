@@ -53,6 +53,8 @@ MAP = {
     # ---- Percussion --------------------------------------------------------
     "timpani":          ("Percussion", "timpani-hit.sfz"),
 
+    "gong":             ("libs/Other", "gong.sfz"),
+
     # ---- VPO patches for GM percussion/effects where they map cleanly -------
     "glockenspiel":     ("Percussion", "glockenspiel.sfz"),
     "xylophone":        ("Percussion", "xylophone.sfz"),
@@ -146,9 +148,6 @@ def kit_key(instrument_name: str):
     return KIT_KEY.get(name)
 
 
-VPO_ROOT = "Virtual-Playing-Orchestra3"
-
-
 def vpo_rel_path(instrument_name: str) -> str:
     """Return the VPO-relative path (no leading slash) for an instrument name.
 
@@ -171,6 +170,9 @@ def vpo_rel_path(instrument_name: str) -> str:
         return hit
     family, filename = hit
     return f"{family}/{filename}"
+
+
+VPO_ROOT = "Virtual-Playing-Orchestra3"
 
 
 def resolve(root_library: str, instrument_name: str):

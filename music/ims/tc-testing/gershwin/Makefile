@@ -16,6 +16,8 @@
 # SONGS += Gershwin_Concerto_move_3
 SONGS += new-g3
 #-----------------------------------------------------------------------------
+M = instruments.include
+#-----------------------------------------------------------------------------
 SONGS_E = ${SONGS:=.E}
 SONGS_ABC = ${SONGS:=.abc}
 SONGS_FS = ${SONGS:=.fs}
@@ -33,8 +35,6 @@ SONGS_2_MP4 = ${SONGS:=_2.mp4}
 IMSCOMP = ../../imscomp
 MUSICOMP2ABC = ../../../musicomp2abc/musicomp2abc
 GCS2YOUTUBE  = ../../../gcs2youtube
-#-- MC_ARGS ?= --platochars --lines
-MC_ARGS ?= --platochars
 #-- Default soundfont is whatever is with the system.
 #-- MC_ARGS += --one		# Defined in imscomp/musicomp2abc
 #-- MC_ARGS += --two		# Defined in imscomp/musicomp2abc
@@ -60,6 +60,18 @@ endif
 #-----------------------------------------------------------------------------
 ABCM2PS	     = abcm2ps
 PS2PDF       = ps2pdf
+#-----------------------------------------------------------------------------
+# Limit processing... some done in compiling, others with output.
+#-DOC-  PAGES = --pages 6..15                   # cstop processing
+#-DOC-  MEASURES = --measures 48..70            # cstop processing
+#-DOC-  VOICES = --voices 43..50,55..62         # output limiting.
+PAGES =
+MEASURES =
+VOICES =
+#
+#-- MEASURES = --measures=345
+#-- MC_ARGS ?= --platochars --lines
+MC_ARGS ?= --platochars ${PAGES} ${MEASURES} ${VOICES}
 #-----------------------------------------------------------------------------
 # -E			Only run the preprocessor.
 # -x c			Treat input file(s) as having <language> 'c'.
@@ -110,7 +122,7 @@ sfz-mix/%-sfz-mix.wav: sfz-csv/%/.done $(CURDIR)/$(GCS2SFZ)
 .SUFFIXES: .abc .E .fs .csv .mid .pdf
 .SUFFIXES: _2.abc _2.fs _2.csv _2.mid _2.pdf
 # output $@   -- input $<
-%.E: %.gcs
+%.E: %.gcs ${M} Makefile
 	${CPP} $< -o $@
 %.fs:  %.E
 	${IMSCOMP} ${MC_ARGS} --fluidsynth $< $@

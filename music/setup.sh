@@ -28,9 +28,12 @@ SFZ_DIR="$PIPELINE_DIR/music/sfz"                # music/music/sfz
 VPO_PARENT="$SFZ_DIR/library/VPO"                # target: .../library/VPO/
 VPO_DEST="$VPO_PARENT/Virtual-Playing-Orchestra3"
 EFFECTS_DIR="$SFZ_DIR/library/EFFECTS"           # one-shot samples (canon)
+GONG_SFZ="$VPO_DEST/libs/Other/gong.sfz"         # full-key wrapper over VPO3 VSCO2-CE gong hits
 
 BINDIR="${BINDIR:-$HOME/bin}"
 GENERALUSER_DIR="${GENERALUSER_DIR:-}"
+GONG_SF2="${GONG_SF2:-$HOME/src/roland_orchestral_rhythm.sf2}"
+GONG_SF2_PAGE="https://www.polyphone.io/en/soundfonts/unpitched-percussion/311-roland-orchestral-rhythm"
 if [ -z "$GENERALUSER_DIR" ]; then
     if [ "$(uname -s)" = "Darwin" ]; then
         GENERALUSER_DIR="$HOME/src/GeneralUser"
@@ -42,7 +45,8 @@ fi
 FORCE=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --all) DO_VPO=1; DO_SF2=1; DO_SFIZZ=1; DO_EFFECTS=1; CHECK_AFTER=1 ;;
+        --all) DO_VPO=1; DO_SF2=1; DO_SFIZZ=1; DO_EFFECTS=1; DO_GONG=1; CHECK_AFTER=1 ;;
+        --gong) DO_GONG=1 ;;
         --vpo) DO_VPO=1 ;;
         --sf2) DO_SF2=1 ;;
         --sfizz) DO_SFIZZ=1 ;;
@@ -90,11 +94,25 @@ check() {
     else
         say_miss "GeneralUser.sf2 -> $GENERALUSER_DIR/GeneralUser.sf2"
     fi
+
+    if has_file "$GONG_SF2"; then
+        say_ok "roland_orchestral_rhythm.sf2 ($GONG_SF2)"
+    else
+        say_miss "roland_orchestral_rhythm.sf2 -> $GONG_SF2  (run ./setup.sh --gong)"
+    fi
+
+    if has_file "$GONG_SFZ"; then
+        say_ok "VPO gong wrapper ($GONG_SFZ)"
+    else
+        say_miss "VPO gong wrapper -> $GONG_SFZ  (run ./setup.sh --gong)"
+    fi
+
     if has_dir "$VPO_DEST" && has_dir "$VPO_DEST/libs" && has_dir "$VPO_DEST/Strings"; then
         say_ok "VPO library ($VPO_DEST)"
     else
         say_miss "VPO library -> $VPO_DEST  (needs wave files + scripts unzipped merge)"
     fi
+
     if has_file "$EFFECTS_DIR/canon.wav" && has_file "$EFFECTS_DIR/church-bells.wav"; then
         say_ok "1812 one-shots: $EFFECTS_DIR/canon.wav, church-bells.wav"
     else
@@ -117,6 +135,8 @@ check() {
         has_dir "$VPO_DEST/libs" || missing=$((missing+1))
         has_file "$EFFECTS_DIR/canon.wav" || missing=$((missing+1))
         has_file "$EFFECTS_DIR/church-bells.wav" || missing=$((missing+1))
+	has_file "$GONG_SFZ" || missing=$((missing+1))
+	has_file "$GONG_SF2" || missing=$((missing+1))
         printf '\n%d missing component(s). Run ./setup.sh --all (or --notes for tool recipes).\n' "$missing"
         if [ "$missing" -gt 0 ]; then exit 1; fi
     fi
@@ -250,6 +270,66 @@ fetch_effects() {
 }
 
 # --------------------------------------------------------------------------
+fetch_gong() {
+    say_head "Checking roland_orchestral_rhythm.sf2 ($GONG_SF2)"
+    if has_file "$GONG_SF2" && [ "$FORCE" -eq 0 ]; then
+        say_ok "roland_orchestral_rhythm.sf2 already at $GONG_SF2; skip (--force to refetch)"
+    else
+        mkdir -p "$(dirname "$GONG_SF2")"
+        tmp="$(mktemp -d)"
+        dl_url="$(curl -fsSL --max-time 30 "$GONG_SF2_PAGE" \
+            | grep -oE 'https?://[^"'\'']+roland_orchestral_rhythm\.sf2[^"'\'']*' \
+            | head -n 1)"
+        if [ -n "$dl_url" ] && curl -fL --max-time 300 "$dl_url" -o "$tmp/roland.sf2" \
+           && [ "$(head -c 4 "$tmp/roland.sf2" 2>/dev/null)" = "RIFF" ]; then
+            mv -f "$tmp/roland.sf2" "$GONG_SF2"
+            say_ok "downloaded $GONG_SF2"
+        else
+            say_miss "could not auto-fetch roland_orchestral_rhythm.sf2; download it from:"
+            say_info "$GONG_SF2_PAGE"
+            say_info "and save to $GONG_SF2"
+            rm -rf "$tmp"
+            return 1
+        fi
+        rm -rf "$tmp"
+    fi
+
+    say_head "Creating VPO gong SFZ wrapper ($GONG_SFZ)"
+    if has_file "$GONG_SFZ" && [ "$FORCE" -eq 0 ]; then
+        say_ok "gong.sfz already at $GONG_SFZ; skip (--force to overwrite)"
+        return 0
+    fi
+    if ! has_file "$VPO_DEST/libs/Other/Samples/Percussion/VSCO2-CE/gongHit_f-PB.wav"; then
+        say_miss "VPO3 gong samples missing under $VPO_DEST -- run ./setup.sh --vpo first"
+        return 1
+    fi
+    mkdir -p "$(dirname "$GONG_SFZ")"
+    cat > "$GONG_SFZ" <<'SFZ'
+// ----------- gong (full-key wrapper for imscomp 3d notes) -----------
+<region>
+sample=Samples/Percussion/VSCO2-CE/gongHit_f-PB.wav
+lokey=0
+hikey=127
+pitch_keycenter=62
+xfout_lovel=54
+xfout_hivel=104
+ampeg_release=6
+volume=8
+
+<region>
+sample=Samples/Percussion/VSCO2-CE/gongHit_fff-PB.wav
+lokey=0
+hikey=127
+pitch_keycenter=62
+xfin_lovel=54
+xfin_hivel=104
+ampeg_release=6
+volume=7
+SFZ
+    say_ok "wrote $GONG_SFZ"
+}
+
+# --------------------------------------------------------------------------
 print_notes() {
     cat <<'NOTES'
 
@@ -321,10 +401,12 @@ if [ -n "${DO_SFIZZ:-}" ]; then fetch_sfizz; action=1; fi
 if [ -n "${DO_VPO:-}" ]; then fetch_vpo; action=1; fi
 if [ -n "${DO_SF2:-}" ]; then fetch_sf2; action=1; fi
 if [ -n "${DO_EFFECTS:-}" ]; then fetch_effects; action=1; fi
+if [ -n "${DO_GONG:-}" ]; then fetch_gong; action=1; fi
 if [ "$action" -eq 0 ] || [ -n "${DO_CHECK:-}" ] || [ -n "${CHECK_AFTER:-}" ]; then
     if [ "$action" -gt 0 ]; then
         check
     else
         check exit1
     fi
+
 fi

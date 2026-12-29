@@ -1896,6 +1896,12 @@ intensity_percentage = 1.0          # Argument --intensity percentage.
 global args
 global soundfont
 soundfont = 1                       # Default sound fount.
+global gong_soundfont
+gong_soundfont = None               # SoundFont ID assigned to roland_orchestral_rhythm.sf2
+global gong_channels
+gong_channels = set()               # Channels assigned to 'gong'
+GONG_SF2 = '/Users/m4/src/roland_orchestral_rhythm.sf2'
+
 # ----------------------------------------------------------------------------
 def parse_args() -> None:
     """Parse command-line arguments using argparse and set up output mode flags."""
@@ -2665,7 +2671,6 @@ instruments = {
     'Shanai'.lower() : [111, 0],
     'Shenai'.lower() : [111, 0],
     'Tinkle Bell'.lower() : [112, 0],
-    'Tinker Bell'.lower() : [112, 0],
     'Agogo'.lower() : [113, 0],
     'Steel Drums'.lower() : [114, 0],
     'Woodblock'.lower() : [115, 0],
@@ -2827,6 +2832,9 @@ instruments = {
     'Brush'.lower() : [40, 128],
     'Orchestral'.lower() : [48, 128],
     'SFX'.lower() : [56, 128],
+
+    # roland_orchestral_rhythm.sf2 -> 000-002 Roland Gong
+    'Gong'.lower() : [2, 0],
 }
 
 # Instrument names (lowercase, matching the 'instruments' dict keys) whose slur-in
@@ -6017,6 +6025,9 @@ def print_out_midi1csv_instrument(m, voiceon, lthworkingmeasure, last_instrument
         # fi
         q = mlth[voiceon][m]
         [midiport, chan] = inst[voiceon][last_instrument_on]    # previously on this voice.
+        if last_instrument_on == 'gong':
+            gong_channels.add(chan)
+        # fi
         if last_instrument_on in instruments:
             lit = instruments[last_instrument_on]
             insert_sorted_tail([voiceon+1, lthworkingmeasure, f'Control_c, {chan}, 0, {lit[1] >> 5}'])
@@ -6209,6 +6220,7 @@ def print_header() -> None:
     global goto_table
     global meter_note                   # note length for beat of meter -- header/starting.
     global soundfont
+    global gong_soundfont
     global tm
     global staff_name
     global clef
@@ -6444,6 +6456,11 @@ def print_header() -> None:
             insert_sorted_tail([0, 0, 'FS, unload 1'])
             soundfont = 2
         # fi
+        if os.path.exists(GONG_SF2):
+            gong_soundfont = soundfont + 1
+            insert_sorted_tail([0, 0, f'FS, load "{GONG_SF2}"'])
+        # fi
+
         insert_sorted_tail([0, 0, 'FS, set synth.reverb.active 1'])
 #--         insert_sorted_tail([0, 0, 'FS, set synth.reverb.room-size 0.85'])   # Better reflect the size of a music hall.
         insert_sorted_tail([0, 0, 'FS, set synth.reverb.room-size 0.9'])   # Better reflect the size of a music hall.
@@ -7908,7 +7925,9 @@ def print_out_fluidsynth() -> None:
             s = t[3].replace(' ','').split(',', 2)     # 3 elements - channel, bank, program.
 #--            s = t[3].split(', ', 2)
             if s[0] != '9':
-                t[3] = f'{s[0]} {soundfont} {s[2]} {s[1]}'
+
+                sf_id = gong_soundfont if (gong_soundfont is not None and int(s[0]) in gong_channels) else soundfont
+                t[3] = f'{s[0]} {sf_id} {s[2]} {s[1]}'
             else:
 #               select 9 2 128 0  Combination of bank-select and program-change
                 t[3] = f'{s[0]} {soundfont} 128 0'
@@ -20764,8 +20783,8 @@ def do_staff_notes(command, delimiter, t_args, original_line):
                     return
                 # fi
             # elihw
+            next_staff.append(token)
             if tdelim != '' and next_tokens and tdelim == next_tokens[0]:
-                next_staff.append(token)
                 next_tokens = next_tokens[1:].strip()
             # fi
             last_voice_staff = next_staff                   # Switch to first staff_name for stack (lmp_...).
