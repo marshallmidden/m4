@@ -3031,6 +3031,7 @@ pitchbend = [ ]                     # Pitch bend pitchbend level by voice.
 global slide_next                   # slide commands: voice (1-based) -> list of (from_midi, to_midi, glide_ticks).
 slide_next = { }                    # Glide to be realized at the next note equal to to_midi.
 global ensemble_map                 # For ensemble command: staff_name -> count of players.
+                                    # or voice_num (1-based). 43: 4 (voice # 43 (1->43) has 4 copies.
 ensemble_map = { }                  # e.g. {'ViolinIV24': 14} means 14 violins playing that staff.
 global pan                          # pan levels at measures.
 pan = { }                           # Pan (balance 0=left, 126=right, 64=center) for voice, measure
@@ -7678,39 +7679,38 @@ def apply_ensemble_duplication() -> None:
     total_copies = 0
     ens_rng = random.Random(7)       # Deterministic seed for reproducibility.
 
-    for sn, count in ensemble_map.items():
-        if sn not in staff_name or count <= 1:
+#--    for sn, count in ensemble_map.items():
+#--        if sn not in staff_name or count <= 1:
+#--            continue
+#--        # fi
+#--        voices = staff_name[sn]
+    for voice_num, count in ensemble_map.items():
+        if count <= 1 or voice_num not in voice_channels:
             continue
         # fi
-        voices = staff_name[sn]
-        for voice_num in voices:
-            if voice_num not in voice_channels:
-                continue
+        for orig_chan in sorted(voice_channels[voice_num]):
+            if orig_chan == 9:
+                continue                   # Don't duplicate drum channel.
             # fi
-            for orig_chan in sorted(voice_channels[voice_num]):
-                if orig_chan == 9:
-                    continue                   # Don't duplicate drum channel.
+            copies = []
+            for i in range(1, count):      # count-1 additional copies.
+                copy_chan = next_chan
+                next_chan += 1
+                if next_chan == 9:
+                    next_chan = 10          # Skip drum channel.
                 # fi
-                copies = []
-                for i in range(1, count):      # count-1 additional copies.
-                    copy_chan = next_chan
-                    next_chan += 1
-                    if next_chan == 9:
-                        next_chan = 10          # Skip drum channel.
-                    # fi
-                    # Pitch variation: ±3 to ±8 cents, alternating +/-.
-                    cents = ens_rng.uniform(3.0, 8.0)
-                    if i % 2 == 0:
-                        cents = -cents
-                    # fi
-                    # Scale by copy number for spread: copy 1 = ±(3-8), copy 2 = ±(3-8), etc.
-                    # Each copy gets its own random offset for natural variation.
-                    pitch = round(8192.0 + cents * 8192.0 / 200.0)
-                    copies.append((copy_chan, pitch))
-                # rof
-                ensemble_copies[orig_chan] = copies
-                total_copies += len(copies)
+                # Pitch variation: ±3 to ±8 cents, alternating +/-.
+                cents = ens_rng.uniform(3.0, 8.0)
+                if i % 2 == 0:
+                    cents = -cents
+                # fi
+                # Scale by copy number for spread: copy 1 = ±(3-8), copy 2 = ±(3-8), etc.
+                # Each copy gets its own random offset for natural variation.
+                pitch = round(8192.0 + cents * 8192.0 / 200.0)
+                copies.append((copy_chan, pitch))
             # rof
+            ensemble_copies[orig_chan] = copies
+            total_copies += len(copies)
         # rof
     # rof
 
@@ -10459,6 +10459,9 @@ def assign_another_voice(b4, where, original_line) -> None:
     print_debug(f'assign_new_voice - b4={b4} ns={ns} measure_on={measure_on}')
     if staff_name[b4] is not None:
         ov = staff_name[b4][0]                          # An old voice.
+        if ov in ensemble_map:                          # For ensemble, add voice to it.
+            ensemble_map[mv] = ensemble_map[ov]
+        # fi
 #         ba.velocity[mv] = copy.deepcopy(ba.velocity[ov])      # by note
         key_voice[mv][m] = key_voice[ov][m]
         oct[mv] = oct[ov]
@@ -14569,26 +14572,51 @@ def do_pitchbend(t_args: str | None, original_line: str) -> None:
 # output time, each with slight pitch bend variation (±3-8 cents) and velocity
 # jitter to simulate a real section. Requires FluidSynth -K for extra channels.
 
+#-- 'def do_ensemble(t_args: str | None, original_line: str) -> None:
+#-- '    """Handle the 'ensemble' command: register a staff for multi-player duplication."""
+#-- '    global ensemble_map
+#-- '    global staff_name
+#-- '
+#-- '    if t_args is None or t_args.strip() == '':
+#-- '        print_error("ensemble command requires staff_name and player_count.", original_line)
+#-- '        return
+#-- '    # fi
+#-- '    parts = t_args.split()
+#-- '    if len(parts) < 2:
+#-- '        print_error("ensemble command requires staff_name and player_count.", original_line)
+#-- '        return
+#-- '    # fi
+#-- '    sn = parts[0]
+#-- '    if sn not in staff_name:
+#-- '        print_error(f"ensemble: staff '{sn}' not defined.", original_line)
+#-- '        return
+#-- '    # fi
+#-- '    cnt_str = parts[1]
+#-- '    f1, type_error = is_float(cnt_str, is_float_number, False)
+#-- '    if type_error is not None or f1 is None:
+#-- '        print_error(f"ensemble: player count '{cnt_str}' is not a number.", original_line)
+#-- '        return
+#-- '    # fi
+#-- '    count = round(f1)
+#-- '    if count < 1 or count > 200:
+#-- '        print_error(f"ensemble: player count {count} not in range 1 to 200.", original_line)
+#-- '        return
+#-- '    # fi
+#-- '    ensemble_map[sn] = count
+#-- '    return
 def do_ensemble(t_args: str | None, original_line: str) -> None:
-    """Handle the 'ensemble' command: register a staff for multi-player duplication."""
+    """Handle the 'ensemble' command: register staff or voice(s) for multi-player duplication."""
     global ensemble_map
-    global staff_name
 
     if t_args is None or t_args.strip() == '':
-        print_error("ensemble command requires staff_name and player_count.", original_line)
+        print_error("ensemble command requires target (staff or voice(s)) and player_count.", original_line)
         return
     # fi
-    parts = t_args.split()
-    if len(parts) < 2:
-        print_error("ensemble command requires staff_name and player_count.", original_line)
+    vargs = get_voice_others(t_args, 2, 2, 'ensemble', original_line)
+    if vargs is None:
         return
     # fi
-    sn = parts[0]
-    if sn not in staff_name:
-        print_error(f"ensemble: staff '{sn}' not defined.", original_line)
-        return
-    # fi
-    cnt_str = parts[1]
+    cnt_str = vargs[1]
     f1, type_error = is_float(cnt_str, is_float_number, False)
     if type_error is not None or f1 is None:
         print_error(f"ensemble: player count '{cnt_str}' is not a number.", original_line)
@@ -14599,7 +14627,24 @@ def do_ensemble(t_args: str | None, original_line: str) -> None:
         print_error(f"ensemble: player count {count} not in range 1 to 200.", original_line)
         return
     # fi
-    ensemble_map[sn] = count
+    wargs = separate_args(str(vargs[0]), None, True, original_line)
+    if not wargs:
+        print_error("ensemble: no valid staff or voice arguments.", original_line)
+        return
+    # fi
+    for w in wargs:
+        vf, v_err = is_float(w, is_float_number, False)
+        if v_err is not None or vf is None:
+            print_error(f"ensemble: voice '{w}' is not a number.", original_line)
+            return
+        # fi
+        vnum = round(vf)
+        if vnum < 1 or vnum > MAXVOICES:
+            print_error(f"ensemble: voice {vnum} not in range 1 to {MAXVOICES}.", original_line)
+            return
+        # fi
+        ensemble_map[vnum] = count
+    # rof
     return
 # End of do_ensemble
 
