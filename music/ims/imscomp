@@ -7707,7 +7707,15 @@ def apply_ensemble_duplication() -> None:
                 # Scale by copy number for spread: copy 1 = ±(3-8), copy 2 = ±(3-8), etc.
                 # Each copy gets its own random offset for natural variation.
                 pitch = round(8192.0 + cents * 8192.0 / 200.0)
-                copies.append((copy_chan, pitch))
+                # Stereo pan spread around original channel's CC10, alternating L/R.
+                num_copies = count - 1
+                max_tier = (num_copies + 1) // 2
+                tier = (i + 1) // 2                 # 1, 1, 2, 2, ...
+                half_width = min(8, max(2, max_tier * 2))
+                pan_step = max(1, round(half_width * tier / max_tier))
+                pan_offset = -pan_step if (i % 2 == 1) else pan_step
+                pan_offset = -pan_step if (i % 2 == 1) else pan_step
+                copies.append((copy_chan, pitch, pan_offset))
             # rof
             ensemble_copies[orig_chan] = copies
             total_copies += len(copies)
@@ -7748,7 +7756,7 @@ def apply_ensemble_duplication() -> None:
     # Each copy gets a deterministic offset so note-on and note-off stay in sync.
     copy_time_offsets = {}
     for orig_chan, copies in ensemble_copies.items():
-        for idx, (copy_chan, _pitch) in enumerate(copies):
+        for idx, (copy_chan, _pitch, _pan_off) in enumerate(copies):
             copy_rng = random.Random(100 + idx)
             copy_time_offsets[copy_chan] = copy_rng.randint(-2, 2)
         # rof
@@ -7820,9 +7828,8 @@ def apply_ensemble_duplication() -> None:
             new_lines.append(line)       # Original line (unmodified for non-CC7).
         # fi
 
-        for copy_chan, pitch in ensemble_copies[chan]:
+        for copy_chan, pitch, pan_offset in ensemble_copies[chan]:
             if cmd == 'Note_on_c':
-                # Apply velocity jitter: ±5.
                 rem_parts = remainder.rsplit(',', 1)
                 if len(rem_parts) == 2:
                     try:
@@ -7838,12 +7845,9 @@ def apply_ensemble_duplication() -> None:
                 time_offset = copy_time_offsets[copy_chan]
                 new_lines.append(f"{parts[0]}, {float(parts[1]) + time_offset}, {cmd}, {copy_chan}, {new_remainder}")
             elif cmd == 'Program_c':
-                # Duplicate the instrument assignment.
                 new_lines.append(f"{parts[0]}, {parts[1]}, {cmd}, {copy_chan}, {remainder}")
-                # Add pitch bend for this ensemble copy.
                 new_lines.append(f"{parts[0]}, {parts[1]}, Pitch_bend_c, {copy_chan}, {pitch}")
             elif cmd == 'Control_c':
-                # Check for CC11 (expression) and apply jitter.
                 cc_parts2 = remainder.split(',', 1)
                 if len(cc_parts2) >= 2:
                     try:
@@ -7854,6 +7858,10 @@ def apply_ensemble_duplication() -> None:
                     if cc_num2 == 11:
                         cc_val2 = int(cc_parts2[1].strip())
                         cc_val2 = max(0, min(127, cc_val2 + ens_vel_rng.randint(-5, 5)))
+                        new_rem = f'{cc_parts2[0].strip()}, {cc_val2}'
+                    elif cc_num2 == 10:
+                        cc_val2 = int(cc_parts2[1].strip())
+                        cc_val2 = max(0, min(127, cc_val2 + pan_offset))
                         new_rem = f'{cc_parts2[0].strip()}, {cc_val2}'
                     else:
                         new_rem = remainder
@@ -7867,9 +7875,7 @@ def apply_ensemble_duplication() -> None:
                 time_offset = copy_time_offsets[copy_chan]
                 new_lines.append(f"{parts[0]}, {float(parts[1]) + time_offset}, {cmd}, {copy_chan}, {remainder}")
             else:
-                # Program_c: duplicate instrument assignment.
                 new_lines.append(f"{parts[0]}, {parts[1]}, {cmd}, {copy_chan}, {remainder}")
-                # Add pitch bend for this ensemble copy.
                 new_lines.append(f"{parts[0]}, {parts[1]}, Pitch_bend_c, {copy_chan}, {pitch}")
             # fi
         # rof
