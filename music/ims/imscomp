@@ -5827,24 +5827,7 @@ def insert_sorted_tail(na, s='') -> None:
     global tm
 
 #--     print_debug(f'{s} insert_sorted_tail rear sorting - na={na}')
-    new_val = na[1]
-    # Quick check to see if it goes at the end.
-    if not tm or tm[-1][1] <= new_val:
-        tm.append(na)
-        return
-    # fi
-    # Use bisect for O(log n) search + O(n) insert instead of O(n) search + O(n) insert.
-    lo = 0
-    hi = len(tm)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if tm[mid][1] <= new_val:
-            lo = mid + 1
-        else:
-            hi = mid
-        # fi
-    # elihw
-    tm.insert(lo, na)
+    tm.append(na)
     return
 # End of insert_sorted_tail
 
@@ -5977,21 +5960,13 @@ def print_out_midi1csv_instrument(m, voiceon, lthworkingmeasure, last_instrument
     if last_instrument_on != vinstrument[voiceon][m]:
         last_instrument_on = vinstrument[voiceon][m]
         this_drum_on = False
-        lit = None
-        for q in instruments:
-            if q == last_instrument_on:
-                lit = instruments[last_instrument_on]
-                break
-            # fi
-        # rof
+        lit = instruments.get(last_instrument_on)
         if lit is None:
-            for q in drum_sounds:
-                if q == last_instrument_on:
-                    lit = drum_sounds[last_instrument_on]
-                    this_drum_on = True
-                    break
-                # fi
-        # rof
+            lit = drum_sounds.get(last_instrument_on)
+            if lit is not None:
+                this_drum_on = True
+            # fi
+        # fi
         if lit is None:
             print_error_no_line(f'Instrument {last_instrument_on} not found.')
             return
@@ -7481,6 +7456,7 @@ def print_out_midi1csv_notes() -> None:
         print_out_midi1csv_end(voice, lthworkingmeasures, chan)
 #--        print(f'voice={voice} tm={tm}', file=sys.stderr, flush=True)
         if tm != []:
+            tm.sort(key=lambda e: e[1])
             for l in tm:
                 print_output(", ".join([str(l[0]),str(l[1]),str(l[2])]))
             tm = []
@@ -8051,6 +8027,8 @@ def print_out_sfzpipecsv() -> None:
             key = (voiceon, chan)
             if key not in chan_to_inst:
                 chan_to_inst[key] = instrument_name
+            # fi
+        # rof
 
     # Drums: every drum sounds on channel 9 at its own fixed GM key (35 bass
     # drum, 38 snare, ...), so the pitch on the drum channel identifies WHICH
@@ -8060,6 +8038,7 @@ def print_out_sfzpipecsv() -> None:
     drum_key_to_inst = {}
     for drum_name in drum_sounds:
         drum_key_to_inst[drum_sounds[drum_name]] = drum_name
+    # rof
 
     # Parse array_of_lines to extract note events with timing
     tempo_s = 500000      # microseconds per quarter note (default 120 BPM)
@@ -8091,9 +8070,11 @@ def print_out_sfzpipecsv() -> None:
     def sfz_sec_per_tick(cur_s, cur_l):
         if cur_s == 0 or cur_l == 0:
             return 0.0
+        # fi
         # X us per quarter = 60e6 / (4*l*c); seconds per quarter = X/1e6.
         sec_per_quarter = (60.0 / (4.0 * cur_l * cur_s))
         return sec_per_quarter / ticks_per_quarter
+    # End of sfz_sec_per_tick
 
     # Tempo timeline: [(start_tick, sec_per_tick, seconds_at_start_tick), ...]
     # Absolute ticks MUST be converted by accumulating seconds across tempo
@@ -8101,6 +8082,7 @@ def print_out_sfzpipecsv() -> None:
     # (start_tick * spt) collapses the timeline backwards after any tempo
     # increase, piling all later notes onto an early timestamp.
     tempo_points = [(0, sfz_sec_per_tick(tempo_s, tempo_l), 0.0)]
+    tempo_ticks = [0]
 
     def add_tempo(tick, new_spt):
         p_tick, p_spt, p_sec = tempo_points[-1]
@@ -8108,15 +8090,15 @@ def print_out_sfzpipecsv() -> None:
             tempo_points[-1] = (p_tick, new_spt, p_sec)
         elif tick > p_tick and new_spt != p_spt:
             tempo_points.append((tick, new_spt, p_sec + (tick - p_tick) * p_spt))
+            tempo_ticks.append(tick)
+        # fi
+    # End of add_tempo
 
     def tick_to_sec(t):
-        p_tick, p_spt, p_sec = tempo_points[0]
-        for pt, pspt, psec in tempo_points:
-            if pt <= t:
-                p_tick, p_spt, p_sec = pt, pspt, psec
-            else:
-                break
+        idx = bisect.bisect_right(tempo_ticks, t) - 1
+        p_tick, p_spt, p_sec = tempo_points[idx if idx >= 0 else 0]
         return p_sec + (t - p_tick) * p_spt
+    # End of tick_to_sec
 
     # Release the oldest pending note matching (voiceon, pitch), preferring the
     # exact channel. A channel can change between a note-on and its note-off
@@ -8132,11 +8114,15 @@ def print_out_sfzpipecsv() -> None:
             for (v, c, p), q in pending_notes.items():
                 if v == voiceon and p == pitch and q:
                     candidates.append((q[0][0], c))
+                # fi
+            # rof
             if not candidates:
                 return
+            # fi
             start_tick, c2 = min(candidates)
             vel, pan, rev, vol, artic = pending_notes[(voiceon, c2, pitch)].pop(0)[1:]
             key = (voiceon, c2, pitch)
+        # fi
         start_sec = tick_to_sec(start_tick)
         dur_sec = tick_to_sec(tick) - start_sec
         ckey = (voiceon, key[1])
@@ -8152,18 +8138,23 @@ def print_out_sfzpipecsv() -> None:
                 vol_end = h_v
             else:
                 break
+            # fi
+        # rof
         pan_end = chan_pan.get(ckey, pan)
         notes.setdefault((voiceon, key[1]), []).append((start_sec, dur_sec, pitch, vel, pan, rev, vol, vol_end, pan_end, artic, voiceon))
+    # End of release_sfz_note
 
     for i, line in enumerate(array_of_lines):
         parts = line.split(', ')
         if len(parts) < 2:
             continue
+        # fi
         try:
             voice_p = int(parts[0])
             time_p = float(parts[1])
         except (ValueError, IndexError):
             continue
+        # yrt
 
         event_str = ', '.join(parts[2:])
         current_tick = time_p
@@ -8177,6 +8168,7 @@ def print_out_sfzpipecsv() -> None:
                 value = int(fields[3])
             except (ValueError, IndexError):
                 continue
+            # yrt
             voiceon = voice_p - 1          # field 0 is the 1-based voice number
             key = (voiceon, chan)
             if cc == 10:
@@ -8186,7 +8178,7 @@ def print_out_sfzpipecsv() -> None:
             elif cc == 11:
                 chan_vol[key] = value
                 chan_vol_hist.setdefault(key, []).append((current_tick, value))
-
+            # fi
         elif event_str.startswith('Note_on_c, '):
             # Note_on_c, chan, pitch, velocity[, articulation]
             try:
@@ -8197,18 +8189,19 @@ def print_out_sfzpipecsv() -> None:
                 artic = fields[4] if len(fields) >= 5 else 'sustain'
             except (ValueError, IndexError):
                 continue
+            # yrt
             voiceon = voice_p - 1          # field 0 is the 1-based voice number
             if velocity == 0:
                 # Treat as note-off (velocity 0)
                 release_sfz_note(voiceon, chan, pitch, current_tick)
                 continue
+            # fi
             key = (voiceon, chan, pitch)
             ckey = (voiceon, chan)
             pan = chan_pan.get(ckey, 64)
             rev = chan_rev.get(ckey, 0)
             vol = chan_vol.get(ckey, 64)
             pending_notes.setdefault(key, []).append((current_tick, velocity, pan, rev, vol, artic))
-
         elif event_str.startswith('Note_off_c, '):
             try:
                 fields = event_str.split(', ')
@@ -8216,9 +8209,9 @@ def print_out_sfzpipecsv() -> None:
                 pitch = int(fields[2])
             except (ValueError, IndexError):
                 continue
+            # yrt
             voiceon = voice_p - 1          # field 0 is the 1-based voice number
             release_sfz_note(voiceon, chan, pitch, current_tick)
-
         elif 'Tempo, ' in event_str or event_str.startswith('Tempo,'):
             try:
                 fields = event_str.replace('Tempo, ', 'Tempo,').split(',')
@@ -8228,14 +8221,17 @@ def print_out_sfzpipecsv() -> None:
                 add_tempo(current_tick, sfz_sec_per_tick(tempo_s, tempo_l))
             except (ValueError, IndexError):
                 pass
+            # yrt
+        # fi
+    # rof
 
     # Ticks were converted to seconds above via tick_to_sec(), which accumulates
     # across tempo changes (see the tempo timeline / add_tempo()).
 
-#-----------------------------------------------------------------------------
     def _expand_sfz_ensemble(notes_dict):
         if not ensemble_map:
             return notes_dict
+        # fi
         # Allocate synthetic staff IDs above all real 0-based voice IDs.
         next_staff = max((v for (v, _c) in notes_dict), default=-1) + 1
         out = {}
@@ -8245,6 +8241,7 @@ def print_out_sfzpipecsv() -> None:
             count = ensemble_map.get(voice_num, 1)
             if chan == 9 or count <= 1:
                 continue
+            # fi
             num_copies = count - 1
             max_tier = (num_copies + 1) // 2
             half_width = min(8, max(2, max_tier * 2))
@@ -8263,12 +8260,15 @@ def print_out_sfzpipecsv() -> None:
                     pn2 = max(0, min(127, pn + pan_off))
                     pe2 = max(0, min(127, pe + pan_off))
                     copied.append((st2, dur, pit, vel2, pn2, rev, vs, ve, pe2, art, syn_staff))
+                # rof
                 out[(syn_staff, chan)] = copied
+            # rof
+        # rof
         return out
+    # End of _expand_sfz_ensemble
 
     notes = _expand_sfz_ensemble(notes)
 
-#-----------------------------------------------------------------------------
     # Aggregate notes across all channels that share the same instrument name.
     # Multiple voices/parts of one instrument use distinct MIDI channels, so all
     # of an instrument's channels must be rolled into a single CSV (not
@@ -8286,9 +8286,13 @@ def print_out_sfzpipecsv() -> None:
                     by_instrument.setdefault(drum_name, []).append(note)
                 else:
                     by_instrument.setdefault(name, []).append(note)
+                # fi
+            # rof
         else:
             name = chan_to_inst.get((voiceon, chan), f'voice{voiceon}_chan{chan}')
             by_instrument.setdefault(name, []).extend(note_list)
+        # fi
+    # rof
 
     # Write per-instrument CSV files
     written = 0
@@ -8302,12 +8306,16 @@ def print_out_sfzpipecsv() -> None:
                     start_sec, dur_sec, pitch, velocity, pan, rev, vol_start, vol_end, pan_end, artic, staff = fields
                     if dur_sec < 0.01:
                         dur_sec = 0.01  # minimum duration
+                    # fi
                     f.write(f'{start_sec:.6f},{dur_sec:.6f},{pitch},{velocity},'
                             f'{pan},{rev},{vol_start},{vol_end},{pan_end},{artic},{staff}\n')
+                # rof
+            # htiw
             written += 1
         except IOError as e:
             print_error_no_line(f'sfzpipecsv: cannot write {filename}: {e}')
-
+        # yrt
+    # rof
     really_print_output(f'echo sfzpipecsv: wrote {written} instrument CSV files')
     return
 # End of print_out_sfzpipecsv
@@ -8325,7 +8333,7 @@ def save_user_variables_now() -> None:
     arr.append(getvar('tenuto'))    # 4
     arr.append(getvar('legato'))    # 5
     return arr
-#   End of save_user_variables_now
+# End of save_user_variables_now
 
 # ----------------------------------------------------------------------------
 def pre_move_note_before(prev_m, m, voiceon, l, vel, intens, n, a, v, p) -> None:
@@ -9038,6 +9046,7 @@ def pass2() -> None:
     tm = []                                     # Put the midi notes/times, etc. here.
     print_header()
     if tm != []:
+        tm.sort(key=lambda e: e[1])
         for l in tm:
             print_output(", ".join([str(l[0]),str(l[1]),str(l[2])]))
         tm = []
@@ -9071,6 +9080,7 @@ def pass2() -> None:
         # fi
         print_out_midi1csv_notes()
         if tm != []:
+            tm.sort(key=lambda e: e[1])
             for l in tm:
                 print_output(", ".join([str(l[0]),str(l[1]),str(l[2])]))
             tm = []
@@ -18078,13 +18088,12 @@ def find_vol_cresc_pan_intensity(temp1, voiceon, prenote, postnote, original_lin
     while True:
         flag = False
         temp1 = temp1.strip()                       # Toss spaces on both sides.
-        whichone = _RE_VPI.sub(r'\1', temp1)
-        whichone = whichone.strip()                 # Toss spaces on both sides.
-        if whichone == temp1:
+        m = _RE_VPI.match(temp1)
+        if not m:
             return temp1, prenote, postnote
         # fi
-        whatsafter = _RE_VPI.sub(r'\2', temp1)
-        whatsafter = whatsafter.strip()             # Toss spaces on both sides.
+        whichone = m.group(1).strip()               # Toss spaces on both sides.
+        whatsafter = m.group(2).strip()             # Toss spaces on both sides.
 
         if whatsafter[0] == '(':
             x = parens_match(')', whatsafter, 0, original_line)

@@ -918,10 +918,8 @@ _RE_CPP_LINE = re.compile(r'^# ([0-9]+) "([^"]+)".*$')
 _RE_WORD_BOUNDARY = re.compile(r'^\w+')
 
 import readline
-import shlex
 import sys
 import random
-import copy
 #-- import pprint
 #-- # Usage:   pprint.pprint(v_t_lines, width=110, sort_dicts=False)
 
@@ -2845,7 +2843,7 @@ instruments = {
 sustained_slur_instruments = frozenset((
     # Bowed strings
     'violin', 'viola', 'cello', 'contrabass', 'double bass',
-    'tremolo strings', 'stero strings trem',
+    'tremolo strings', 'stereo strings trem',
     'string ensemble 1', 'stereo strings fast', 'string ensemble 2', 'stereo strings slow',
     'synth strings 1', 'synth strings 2',
     # Voices
@@ -4159,7 +4157,6 @@ def print_out_abc() -> None:
 
 def print_measure_vh_header(m, l_meter, l_clef, l_instrument, l_vl, l_txt, l_ky, l_tempo, l_t_n_l, l_pitch) -> None:
     """Output the header for a measure in vertical or horizontal format."""
-    global vol
     global measure_meter                # Each measure change can have a different meter.
     global measurelinecomment
     global clef
@@ -4332,7 +4329,6 @@ def print_measure_vh_header(m, l_meter, l_clef, l_instrument, l_vl, l_txt, l_ky,
 def print_out_notes_v_or_h(m, print_line) -> None:
     """Output notes for a single measure in vertical or horizontal format."""
     global args
-    global vol
     global bufs
     global args
     global voices_to_do
@@ -4532,7 +4528,6 @@ def print_out_v_or_h() -> None:
 # ----------------------------------------------------------------------------
 def print_measure_staves_header(m, l_meter, l_clef, l_instrument, l_vl, l_txt, l_ky, l_tempo, l_t_n_l, l_pitch, staff_order, l_pan, l_intensity, l_reverb, l_ky_pv=None, l_xp=None) -> None:
     """Output the header for a measure in staves format, using staff names."""
-    global vol
     global measure_meter
     global measurelinecomment
     global clef
@@ -5832,24 +5827,7 @@ def insert_sorted_tail(na, s='') -> None:
     global tm
 
 #--     print_debug(f'{s} insert_sorted_tail rear sorting - na={na}')
-    new_val = na[1]
-    # Quick check to see if it goes at the end.
-    if not tm or tm[-1][1] <= new_val:
-        tm.append(na)
-        return
-    # fi
-    # Use bisect for O(log n) search + O(n) insert instead of O(n) search + O(n) insert.
-    lo = 0
-    hi = len(tm)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if tm[mid][1] <= new_val:
-            lo = mid + 1
-        else:
-            hi = mid
-        # fi
-    # elihw
-    tm.insert(lo, na)
+    tm.append(na)
     return
 # End of insert_sorted_tail
 
@@ -5982,21 +5960,13 @@ def print_out_midi1csv_instrument(m, voiceon, lthworkingmeasure, last_instrument
     if last_instrument_on != vinstrument[voiceon][m]:
         last_instrument_on = vinstrument[voiceon][m]
         this_drum_on = False
-        lit = None
-        for q in instruments:
-            if q == last_instrument_on:
-                lit = instruments[last_instrument_on]
-                break
-            # fi
-        # rof
+        lit = instruments.get(last_instrument_on)
         if lit is None:
-            for q in drum_sounds:
-                if q == last_instrument_on:
-                    lit = drum_sounds[last_instrument_on]
-                    this_drum_on = True
-                    break
-                # fi
-        # rof
+            lit = drum_sounds.get(last_instrument_on)
+            if lit is not None:
+                this_drum_on = True
+            # fi
+        # fi
         if lit is None:
             print_error_no_line(f'Instrument {last_instrument_on} not found.')
             return
@@ -6206,7 +6176,6 @@ def print_header() -> None:
     global tempo_note_default
     global tempo_note_length_now          # length of a beat (note)
     global args
-    global vol
     global bars
     global key_voice
     global key_default
@@ -6706,7 +6675,7 @@ def print_out_midi1csv_notes() -> None:
         # fi
         if not voice in bufs:
             # "voice='1' staff='flute'"
-            print_error_no_line(f"bufs voice dictionary is hosed (voice={voice}, '{get_staff_from_voice(voice)}', lthworkingmeasures='{lthworkingmeasures}')")
+            print_error_no_line(f"bufs voice dictionary is hosed (voice={voice}, '{get_staff_from_voice(voice)}')")
             sys.exit(1)
         # fi
 
@@ -7487,6 +7456,7 @@ def print_out_midi1csv_notes() -> None:
         print_out_midi1csv_end(voice, lthworkingmeasures, chan)
 #--        print(f'voice={voice} tm={tm}', file=sys.stderr, flush=True)
         if tm != []:
+            tm.sort(key=lambda e: e[1])
             for l in tm:
                 print_output(", ".join([str(l[0]),str(l[1]),str(l[2])]))
             tm = []
@@ -7611,7 +7581,7 @@ def fs_check(what, lth, min_next, vtlines, tempo_s, tempo_l) -> tuple:
             elif strg[0:7] == 'noteon ':
                 break
             else:
-                print_error_no_line('Unrecognized - line="{t}"')
+                print_error_no_line(f'Unrecognized - line="{t}"')
                 break
             # fi
             this_time[v] += 1
@@ -7700,11 +7670,6 @@ def apply_ensemble_duplication() -> None:
     total_copies = 0
     ens_rng = random.Random(7)       # Deterministic seed for reproducibility.
 
-#--    for sn, count in ensemble_map.items():
-#--        if sn not in staff_name or count <= 1:
-#--            continue
-#--        # fi
-#--        voices = staff_name[sn]
     for voice_num, count in ensemble_map.items():
         if count <= 1 or voice_num not in voice_channels:
             continue
@@ -7735,7 +7700,6 @@ def apply_ensemble_duplication() -> None:
                 half_width = min(8, max(2, max_tier * 2))
                 pan_step = max(1, round(half_width * tier / max_tier))
                 pan_offset = -pan_step if (i % 2 == 1) else pan_step
-                pan_offset = -pan_step if (i % 2 == 1) else pan_step
                 copies.append((copy_chan, pitch, pan_offset))
             # rof
             ensemble_copies[orig_chan] = copies
@@ -7764,7 +7728,6 @@ def apply_ensemble_duplication() -> None:
 
     # Process array_of_lines: duplicate events for ensemble channels.
     # Scale CC7 (intensity) by 1/sqrt(N) so N copies together match original level.
-    import math
     ensemble_scale = {}                  # channel -> 1/sqrt(N) factor.
     for orig_chan, copies in ensemble_copies.items():
         N = len(copies) + 1             # original + copies = total players.
@@ -7919,7 +7882,6 @@ def print_out_fluidsynth() -> None:
 
     max_midi_time = 0
 
-    voices = 0
     for i in array_of_lines:
         # "2, 5280, Note_on_c, 0, 43, 127"
         t = i.split(', ', 3)        # 4 elements.
@@ -7969,9 +7931,6 @@ def print_out_fluidsynth() -> None:
         else:
             print_error_no_line(f'Unexpected midi command - t="{t}"')
         # fi
-        if voices < int(t[0]):
-            voices = int(t[0])
-        # fi
         xxx = t[1] + ' ' + t[2] + ' ' + t[3]
         v_t_lines[t[0]].append(xxx)
     # rof
@@ -7979,10 +7938,7 @@ def print_out_fluidsynth() -> None:
         really_print_output(f'sleep {args.priming}')
     # fi
     current_time = -1
-    this_time = []
-    for v in range(0, voices+1):
-        this_time.append(0)
-    # rof
+    this_time = {int(v): 0 for v in v_t_lines}
     while current_time < max_midi_time:
         # Find smallest time difference.
         min_next = max_midi_time + 1
@@ -8059,8 +8015,6 @@ def print_out_sfzpipecsv() -> None:
     global volume
     global MIDICLICKSPERQUARTER
 
-    import os
-
     # Build reverse map: (voiceon, channel) -> instrument_name.
     # Keying by MIDI port+channel is wrong for drums: every drum instrument gets
     # its own port but they all share channel 9, so channel alone cannot pick the
@@ -8073,6 +8027,8 @@ def print_out_sfzpipecsv() -> None:
             key = (voiceon, chan)
             if key not in chan_to_inst:
                 chan_to_inst[key] = instrument_name
+            # fi
+        # rof
 
     # Drums: every drum sounds on channel 9 at its own fixed GM key (35 bass
     # drum, 38 snare, ...), so the pitch on the drum channel identifies WHICH
@@ -8082,13 +8038,12 @@ def print_out_sfzpipecsv() -> None:
     drum_key_to_inst = {}
     for drum_name in drum_sounds:
         drum_key_to_inst[drum_sounds[drum_name]] = drum_name
+    # rof
 
     # Parse array_of_lines to extract note events with timing
     tempo_s = 500000      # microseconds per quarter note (default 120 BPM)
     tempo_l = 4.0         # tempo note length
     ticks_per_quarter = MIDICLICKSPERQUARTER
-    time_sig_num = 4
-    time_sig_den = 4.0
 
     # Track controls (CC10 pan, CC91 reverb, CC11 expression) per (voiceon, chan)
     # so each note can carry the score's pan/reverb/expression state.
@@ -8115,9 +8070,11 @@ def print_out_sfzpipecsv() -> None:
     def sfz_sec_per_tick(cur_s, cur_l):
         if cur_s == 0 or cur_l == 0:
             return 0.0
+        # fi
         # X us per quarter = 60e6 / (4*l*c); seconds per quarter = X/1e6.
         sec_per_quarter = (60.0 / (4.0 * cur_l * cur_s))
         return sec_per_quarter / ticks_per_quarter
+    # End of sfz_sec_per_tick
 
     # Tempo timeline: [(start_tick, sec_per_tick, seconds_at_start_tick), ...]
     # Absolute ticks MUST be converted by accumulating seconds across tempo
@@ -8125,6 +8082,7 @@ def print_out_sfzpipecsv() -> None:
     # (start_tick * spt) collapses the timeline backwards after any tempo
     # increase, piling all later notes onto an early timestamp.
     tempo_points = [(0, sfz_sec_per_tick(tempo_s, tempo_l), 0.0)]
+    tempo_ticks = [0]
 
     def add_tempo(tick, new_spt):
         p_tick, p_spt, p_sec = tempo_points[-1]
@@ -8132,15 +8090,15 @@ def print_out_sfzpipecsv() -> None:
             tempo_points[-1] = (p_tick, new_spt, p_sec)
         elif tick > p_tick and new_spt != p_spt:
             tempo_points.append((tick, new_spt, p_sec + (tick - p_tick) * p_spt))
+            tempo_ticks.append(tick)
+        # fi
+    # End of add_tempo
 
     def tick_to_sec(t):
-        p_tick, p_spt, p_sec = tempo_points[0]
-        for pt, pspt, psec in tempo_points:
-            if pt <= t:
-                p_tick, p_spt, p_sec = pt, pspt, psec
-            else:
-                break
+        idx = bisect.bisect_right(tempo_ticks, t) - 1
+        p_tick, p_spt, p_sec = tempo_points[idx if idx >= 0 else 0]
         return p_sec + (t - p_tick) * p_spt
+    # End of tick_to_sec
 
     # Release the oldest pending note matching (voiceon, pitch), preferring the
     # exact channel. A channel can change between a note-on and its note-off
@@ -8156,11 +8114,15 @@ def print_out_sfzpipecsv() -> None:
             for (v, c, p), q in pending_notes.items():
                 if v == voiceon and p == pitch and q:
                     candidates.append((q[0][0], c))
+                # fi
+            # rof
             if not candidates:
                 return
+            # fi
             start_tick, c2 = min(candidates)
             vel, pan, rev, vol, artic = pending_notes[(voiceon, c2, pitch)].pop(0)[1:]
             key = (voiceon, c2, pitch)
+        # fi
         start_sec = tick_to_sec(start_tick)
         dur_sec = tick_to_sec(tick) - start_sec
         ckey = (voiceon, key[1])
@@ -8176,18 +8138,23 @@ def print_out_sfzpipecsv() -> None:
                 vol_end = h_v
             else:
                 break
+            # fi
+        # rof
         pan_end = chan_pan.get(ckey, pan)
         notes.setdefault((voiceon, key[1]), []).append((start_sec, dur_sec, pitch, vel, pan, rev, vol, vol_end, pan_end, artic, voiceon))
+    # End of release_sfz_note
 
     for i, line in enumerate(array_of_lines):
         parts = line.split(', ')
         if len(parts) < 2:
             continue
+        # fi
         try:
             voice_p = int(parts[0])
             time_p = float(parts[1])
         except (ValueError, IndexError):
             continue
+        # yrt
 
         event_str = ', '.join(parts[2:])
         current_tick = time_p
@@ -8201,6 +8168,7 @@ def print_out_sfzpipecsv() -> None:
                 value = int(fields[3])
             except (ValueError, IndexError):
                 continue
+            # yrt
             voiceon = voice_p - 1          # field 0 is the 1-based voice number
             key = (voiceon, chan)
             if cc == 10:
@@ -8210,7 +8178,7 @@ def print_out_sfzpipecsv() -> None:
             elif cc == 11:
                 chan_vol[key] = value
                 chan_vol_hist.setdefault(key, []).append((current_tick, value))
-
+            # fi
         elif event_str.startswith('Note_on_c, '):
             # Note_on_c, chan, pitch, velocity[, articulation]
             try:
@@ -8221,18 +8189,19 @@ def print_out_sfzpipecsv() -> None:
                 artic = fields[4] if len(fields) >= 5 else 'sustain'
             except (ValueError, IndexError):
                 continue
+            # yrt
             voiceon = voice_p - 1          # field 0 is the 1-based voice number
             if velocity == 0:
                 # Treat as note-off (velocity 0)
                 release_sfz_note(voiceon, chan, pitch, current_tick)
                 continue
+            # fi
             key = (voiceon, chan, pitch)
             ckey = (voiceon, chan)
             pan = chan_pan.get(ckey, 64)
             rev = chan_rev.get(ckey, 0)
             vol = chan_vol.get(ckey, 64)
             pending_notes.setdefault(key, []).append((current_tick, velocity, pan, rev, vol, artic))
-
         elif event_str.startswith('Note_off_c, '):
             try:
                 fields = event_str.split(', ')
@@ -8240,9 +8209,9 @@ def print_out_sfzpipecsv() -> None:
                 pitch = int(fields[2])
             except (ValueError, IndexError):
                 continue
+            # yrt
             voiceon = voice_p - 1          # field 0 is the 1-based voice number
             release_sfz_note(voiceon, chan, pitch, current_tick)
-
         elif 'Tempo, ' in event_str or event_str.startswith('Tempo,'):
             try:
                 fields = event_str.replace('Tempo, ', 'Tempo,').split(',')
@@ -8252,22 +8221,17 @@ def print_out_sfzpipecsv() -> None:
                 add_tempo(current_tick, sfz_sec_per_tick(tempo_s, tempo_l))
             except (ValueError, IndexError):
                 pass
-
-        elif event_str.startswith('Time_signature, '):
-            try:
-                fields = event_str.split(', ')
-                time_sig_num = int(fields[1])
-                time_sig_den = 2 ** int(fields[2])
-            except (ValueError, IndexError):
-                pass
+            # yrt
+        # fi
+    # rof
 
     # Ticks were converted to seconds above via tick_to_sec(), which accumulates
     # across tempo changes (see the tempo timeline / add_tempo()).
 
-#-----------------------------------------------------------------------------
     def _expand_sfz_ensemble(notes_dict):
         if not ensemble_map:
             return notes_dict
+        # fi
         # Allocate synthetic staff IDs above all real 0-based voice IDs.
         next_staff = max((v for (v, _c) in notes_dict), default=-1) + 1
         out = {}
@@ -8277,6 +8241,7 @@ def print_out_sfzpipecsv() -> None:
             count = ensemble_map.get(voice_num, 1)
             if chan == 9 or count <= 1:
                 continue
+            # fi
             num_copies = count - 1
             max_tier = (num_copies + 1) // 2
             half_width = min(8, max(2, max_tier * 2))
@@ -8295,12 +8260,15 @@ def print_out_sfzpipecsv() -> None:
                     pn2 = max(0, min(127, pn + pan_off))
                     pe2 = max(0, min(127, pe + pan_off))
                     copied.append((st2, dur, pit, vel2, pn2, rev, vs, ve, pe2, art, syn_staff))
+                # rof
                 out[(syn_staff, chan)] = copied
+            # rof
+        # rof
         return out
+    # End of _expand_sfz_ensemble
 
     notes = _expand_sfz_ensemble(notes)
 
-#-----------------------------------------------------------------------------
     # Aggregate notes across all channels that share the same instrument name.
     # Multiple voices/parts of one instrument use distinct MIDI channels, so all
     # of an instrument's channels must be rolled into a single CSV (not
@@ -8318,9 +8286,13 @@ def print_out_sfzpipecsv() -> None:
                     by_instrument.setdefault(drum_name, []).append(note)
                 else:
                     by_instrument.setdefault(name, []).append(note)
+                # fi
+            # rof
         else:
             name = chan_to_inst.get((voiceon, chan), f'voice{voiceon}_chan{chan}')
             by_instrument.setdefault(name, []).extend(note_list)
+        # fi
+    # rof
 
     # Write per-instrument CSV files
     written = 0
@@ -8334,12 +8306,16 @@ def print_out_sfzpipecsv() -> None:
                     start_sec, dur_sec, pitch, velocity, pan, rev, vol_start, vol_end, pan_end, artic, staff = fields
                     if dur_sec < 0.01:
                         dur_sec = 0.01  # minimum duration
+                    # fi
                     f.write(f'{start_sec:.6f},{dur_sec:.6f},{pitch},{velocity},'
                             f'{pan},{rev},{vol_start},{vol_end},{pan_end},{artic},{staff}\n')
+                # rof
+            # htiw
             written += 1
         except IOError as e:
             print_error_no_line(f'sfzpipecsv: cannot write {filename}: {e}')
-
+        # yrt
+    # rof
     really_print_output(f'echo sfzpipecsv: wrote {written} instrument CSV files')
     return
 # End of print_out_sfzpipecsv
@@ -8357,7 +8333,7 @@ def save_user_variables_now() -> None:
     arr.append(getvar('tenuto'))    # 4
     arr.append(getvar('legato'))    # 5
     return arr
-#   End of save_user_variables_now
+# End of save_user_variables_now
 
 # ----------------------------------------------------------------------------
 def pre_move_note_before(prev_m, m, voiceon, l, vel, intens, n, a, v, p) -> None:
@@ -8393,7 +8369,6 @@ def pre_move_note_before(prev_m, m, voiceon, l, vel, intens, n, a, v, p) -> None
 def pre_shift_measure(prev_m, m) -> None:
     """Apply pre-shift timing adjustments to all notes in a measure."""
     global args
-    global vol
     global bufs
     global mlth                         # measure length dictionary
     global tlth
@@ -8521,7 +8496,6 @@ def check_staves_notes_order() -> None:
     global staves
     global meas
     global mlth
-    global vol
     global bufs
     global args
     global midi_value_to_note_sharp
@@ -8646,7 +8620,6 @@ def check_staves_notes_order() -> None:
 # ----------------------------------------------------------------------------
 def check_voices_without_notes() -> None:
     """Check for voices with no notes and fill them with rests."""
-    global vol
     global voices_having_notes
     global staff_name
 
@@ -8908,7 +8881,6 @@ def pass2() -> None:
     """Second pass: generate output in the selected format (ABC, MIDI CSV, FluidSynth, vertical, horizontal, or staves)."""
     global meas                             # measures
     global args
-    global vol
     global ifdepth
     global macro_defining
     global macro_name
@@ -9074,6 +9046,7 @@ def pass2() -> None:
     tm = []                                     # Put the midi notes/times, etc. here.
     print_header()
     if tm != []:
+        tm.sort(key=lambda e: e[1])
         for l in tm:
             print_output(", ".join([str(l[0]),str(l[1]),str(l[2])]))
         tm = []
@@ -9107,6 +9080,7 @@ def pass2() -> None:
         # fi
         print_out_midi1csv_notes()
         if tm != []:
+            tm.sort(key=lambda e: e[1])
             for l in tm:
                 print_output(", ".join([str(l[0]),str(l[1]),str(l[2])]))
             tm = []
@@ -9213,7 +9187,7 @@ def get_next_process_line(l) -> tuple[str, bool]:           # PROCESS
     if lmp.type[l] != 'process' or not running_process_already:
         print_error(f"get_next_process_line - lmp.type[l]='{lmp.type[l]}' != 'process' or running_process_already='{running_process_already}'", 'in process')
         running_process_already = False
-        return ''
+        return '', True
     # fi
     the_process = lmp.which[l]
     linenumber = lmp.line[l]
@@ -9848,11 +9822,13 @@ def put_cresc_vpi(voiceon, timey, it, running, running_next,
         cresc_it[voiceon] = None
         cresc_it_time[voiceon] = None
         cresc_it_direction[voiceon] = None
-        for st in last_voice_staff:
-            save_cresc_it[st] = cresc_it[voiceon]
-            save_cresc_it_time[st] = cresc_it_time[voiceon]
-            save_cresc_it_direction[st] = cresc_it_direction[voiceon]
-        # rof
+        if last_voice_staff is not None and not isinstance(last_voice_staff, int):
+            for st in last_voice_staff:
+                save_cresc_it[st] = cresc_it[voiceon]
+                save_cresc_it_time[st] = cresc_it_time[voiceon]
+                save_cresc_it_direction[st] = cresc_it_direction[voiceon]
+            # rof
+        # fi
     else:
         if len(timey) == 5:                                 # If volume - first/second volumes.
             ovpi, vnext, cresc_it[voiceon], cresc_it_time[voiceon], cresc_it_direction[voiceon] = timey
@@ -10454,7 +10430,6 @@ def fill_1_voice_mlth(v, lth, original_line) -> None:
 
 def assign_another_voice(b4, where, original_line) -> None:
     """Assign an additional voice to an existing staff."""
-    global vol
     global measure_on
     global voices
     global staff_name
@@ -11469,9 +11444,6 @@ def decode_ims(t_args, original_line) -> None:
         'natural': (np.natural, is_float_number),
         'tuplet': (np.tuplet, is_float_number),
         'dot': (np.dot, is_float_number),
-        'octave': (np.octave, is_float_number),
-        'sharp': (np.sharp, is_float_number),
-        'flat': (np.flat, is_float_number),
         'natural': (np.natural, is_float_number),
         'l': (np.l, is_float_number),
         's': (np.s, is_float_number),
@@ -12537,7 +12509,6 @@ def do_encode(t_args: str | None, original_line: str) -> None:
 
     set_var_string(variable, strng, original_line)
 
-    need_to_decode = True
     tagtype = 0                                 # 0=none, 1=string, 2=note
     newstrng = ''                               # New string for string handling.
     newnumber = ''                              # Number(s) to append at end.
@@ -13219,7 +13190,6 @@ def do_key(t_args, original_line, keywordversuscommand = None):
     global key_default
     global key_voice
     global mlth
-    global vol
     global minor_key_to_major
     global staff_name
 
@@ -13571,7 +13541,6 @@ def do_loop(t_args: str | None, original_line: str) -> None:
     lvv = None
     li = None
     lfv = None
-    firstarg = None
     if t_args is None or t_args == '':
         pass
     else:
@@ -13848,7 +13817,6 @@ def do_measure(t_args: str | None, original_line: str) -> None:
     global measure_on
     global last_m
     global meas
-    global vol
     global vinstrument
     global reverb
     global pan
@@ -14182,7 +14150,6 @@ def do_middle_c(t_args: str | None, original_line: str) -> None:
         return
     # fi
     note_to_decode = t_args
-    temp3 = 0                                   # character pointer
     if note_to_decode[0] == '(':
         thenote, type_error = is_float(note_to_decode, is_float_number, False)
         if type_error is not None:
@@ -14365,9 +14332,9 @@ def set_intensity_now(voiceon, intens, original_line):
     cresc_intensity_direction[voiceon] = None
     if last_voice_staff is not None and not isinstance(last_voice_staff, int):
         for st in last_voice_staff:
-            save_cresc_intensity[voiceon] = cresc_intensity[voiceon]
-            save_cresc_intensity_time[voiceon] = cresc_intensity_time[voiceon]
-            save_cresc_intensity_direction[voiceon] = cresc_intensity_direction[voiceon]
+            save_cresc_intensity[st] = cresc_intensity[voiceon]
+            save_cresc_intensity_time[st] = cresc_intensity_time[voiceon]
+            save_cresc_intensity_direction[st] = cresc_intensity_direction[voiceon]
         # rof
     # fi
     return
@@ -14404,9 +14371,9 @@ def set_pan_now(voiceon, pn, original_line):
     cresc_pan_direction[voiceon] = None
     if last_voice_staff is not None and not isinstance(last_voice_staff, int):
         for st in last_voice_staff:
-            save_cresc_pan[voiceon] = cresc_pan[voiceon]
-            save_cresc_pan_time[voiceon] = cresc_pan_time[voiceon]
-            save_cresc_pan_direction[voiceon] = cresc_pan_direction[voiceon]
+            save_cresc_pan[st] = cresc_pan[voiceon]
+            save_cresc_pan_time[st] = cresc_pan_time[voiceon]
+            save_cresc_pan_direction[st] = cresc_pan_direction[voiceon]
         # rof
     # fi
     return
@@ -15410,7 +15377,6 @@ def do_tempo(t_args: str | None, original_line: str) -> None:
     global tempo_ramp_last_measure
     global measure_on
     global mlth
-    global vol
 
     if t_args is None or t_args == '':
         print_error("tempo does not have one or two arguments.", original_line)
@@ -15538,7 +15504,6 @@ def do_voice(t_args: str | None, original_line: str) -> None:
     global cis                          # non-zero if doing one voice only.
     global vinstrument
     global reverb
-    global vol
     global pan
     global intensity
     global measure_on
@@ -16127,9 +16092,9 @@ def set_volume_now(voiceon, vn, original_line) -> None:
     cresc_volume_direction[voiceon] = None
     if last_voice_staff is not None and not isinstance(last_voice_staff, int):
         for st in last_voice_staff:
-            save_cresc_volume[voiceon] = cresc_volume[voiceon]
-            save_cresc_volume_time[voiceon] = cresc_volume_time[voiceon]
-            save_cresc_volume_direction[voiceon] = cresc_volume_direction[voiceon]
+            save_cresc_volume[st] = cresc_volume[voiceon]
+            save_cresc_volume_time[st] = cresc_volume_time[voiceon]
+            save_cresc_volume_direction[st] = cresc_volume_direction[voiceon]
         # rof
     # fi
     return
@@ -16785,6 +16750,7 @@ commands = {
              'endprocess':(do_endprocess,    False),
              'process'    : (do_process,     False),
 
+             'slide'      : (do_slide,       False),
              'staff'      : (do_staff,       False),
 
              'flat'       : (do_flat,        False),         # NOTDONEYET - COMMAND
@@ -16795,7 +16761,6 @@ commands = {
              'natural'    : (do_natural,     False),         # NOTDONEYET - COMMAND
              'print'      : (do_print,       False),         # IMS - will not do     NOTDONEYET - COMMAND
              'sharp'      : (do_sharp,       False),         # NOTDONEYET - COMMAND
-             'slide'      : (do_slide,       False),         # NOTDONEYET - COMMAND
              'temper'     : (do_temper,      False),         # NOTDONEYET - COMMAND
              'tuning'     : (do_tuning,      False),         # IMS - will not do     NOTDONEYET - COMMAND
              # '.' -- handled specially.
@@ -18123,13 +18088,12 @@ def find_vol_cresc_pan_intensity(temp1, voiceon, prenote, postnote, original_lin
     while True:
         flag = False
         temp1 = temp1.strip()                       # Toss spaces on both sides.
-        whichone = _RE_VPI.sub(r'\1', temp1)
-        whichone = whichone.strip()                 # Toss spaces on both sides.
-        if whichone == temp1:
+        m = _RE_VPI.match(temp1)
+        if not m:
             return temp1, prenote, postnote
         # fi
-        whatsafter = _RE_VPI.sub(r'\2', temp1)
-        whatsafter = whatsafter.strip()             # Toss spaces on both sides.
+        whichone = m.group(1).strip()               # Toss spaces on both sides.
+        whatsafter = m.group(2).strip()             # Toss spaces on both sides.
 
         if whatsafter[0] == '(':
             x = parens_match(')', whatsafter, 0, original_line)
@@ -18257,10 +18221,10 @@ def find_vol_cresc_pan_intensity(temp1, voiceon, prenote, postnote, original_lin
                     # fi
                     cresc_volume_direction[voiceon] = None
                     if new_first > rs.volume[voiceon]:
-                        c_d = True
+                        c_d = False
                         prenote = prenote + DECORATIONS + 'crescendo(' + DECORATIONS
                     else:
-                        c_d = False
+                        c_d = True
                         prenote = prenote + DECORATIONS + 'diminuendo(' + DECORATIONS
                     # fi
                     c_t = new_second + 0.0
@@ -19142,8 +19106,6 @@ def do_a_note(temp1, rest, voiceon, prenote, postnote, w, tie_next, legato_next,
             thenote = to_abc_note(thenote)          # Convert number to abc text.
         # fi
     # fi
-    # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
-    notdone = False
     # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
     if typenote == trill_note:
         lth = get_trill_note(therest, voiceon, prenote, thenote, postnote, tie_next, legato_next, original_line)
@@ -20474,13 +20436,6 @@ def keyword_glide(token, delimiter, next_tokens, original_line):    # NOTDONEYET
 # End of keyword_glide
 
 # ----------------------------------------------------------------------------
-def keyword_tie(token, delimiter, next_tokens, original_line):  # NOTDONEYET - KEYWORD
-    """Handle the 'tie' keyword for explicit tie control. (Not yet implemented.)"""
-    print_warning(f"NOTDONEYET - keyword_tie '{token}' '{delimiter}' '{next_tokens}'", original_line)
-    return next_tokens
-# End of keyword_tie
-
-# ----------------------------------------------------------------------------
 global staff_keywords
 staff_keywords = {
     'midi': keyword_midi,
@@ -20542,7 +20497,6 @@ staff_keywords = {
     'tenor': keyword_clefs,
     # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
     'glide': keyword_glide,
-    'tie': keyword_tie,
     'transcribe': keyword_transcribe,
 }
 for i in range(128):
@@ -20789,8 +20743,6 @@ def do_notes_for_staff(token, delimiter, next_tokens, original_line):
 #
 global multiple_staves_processes_once       # Does not do what you want! (Different proceses on each staff.)
 multiple_staves_processes_once = False
-global multiple_staves_processes_ooo        # Not same number of processes on staves. (WON'T WORK RIGHT EITHER!)
-multiple_staves_processes_ooo = False
 
 def do_staff_notes(command, delimiter, t_args, original_line):
     """Route staff-format notes to the appropriate handler."""
@@ -20804,7 +20756,6 @@ def do_staff_notes(command, delimiter, t_args, original_line):
     global staff_name
     global in_chord                             # 0 if false, -1 for true. (Matches tutor.)
     global multiple_staves_processes_once       # Does not do what you want! (Different proceses on each staff.)
-    global multiple_staves_processes_ooo        # Not same number of processes on staves. (WON'T WORK RIGHT EITHER!)
 
 
     if len(command) > 1 and command[0] in ("'", '"'):
@@ -21396,7 +21347,6 @@ def readthefile() -> None:
 # Main program follows.
 def main() -> None:
     """Program entry point. Initialize global state, open files, and run the two-pass processing."""
-    import sys
     global header
     global meter
     global meter_value
