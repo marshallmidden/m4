@@ -8243,6 +8243,43 @@ def print_out_sfzpipecsv() -> None:
     # Ticks were converted to seconds above via tick_to_sec(), which accumulates
     # across tempo changes (see the tempo timeline / add_tempo()).
 
+#-----------------------------------------------------------------------------
+    def _expand_sfz_ensemble(notes_dict):
+        if not ensemble_map:
+            return notes_dict
+        # Allocate synthetic staff IDs above all real 0-based voice IDs.
+        next_staff = max((v for (v, _c) in notes_dict), default=-1) + 1
+        out = {}
+        for (voiceon, chan), note_list in notes_dict.items():
+            out.setdefault((voiceon, chan), []).extend(note_list)
+            voice_num = voiceon + 1              # ensemble_map uses 1-based voice numbers.
+            count = ensemble_map.get(voice_num, 1)
+            if chan == 9 or count <= 1:
+                continue
+            num_copies = count - 1
+            max_tier = (num_copies + 1) // 2
+            half_width = min(8, max(2, max_tier * 2))
+            for i in range(1, count):
+                syn_staff = next_staff
+                next_staff += 1
+                tier = (i + 1) // 2
+                pan_step = max(1, round(half_width * tier / max_tier))
+                pan_off = -pan_step if (i % 2 == 1) else pan_step
+                copy_rng = random.Random(100 + i)
+                t_jit = copy_rng.randint(-2, 2) * 0.002   # ±4 ms timing offset.
+                copied = []
+                for (st, dur, pit, vel, pn, rev, vs, ve, pe, art, _orig_st) in note_list:
+                    st2 = max(0.0, st + t_jit)
+                    vel2 = max(1, min(127, vel + copy_rng.randint(-5, 5)))
+                    pn2 = max(0, min(127, pn + pan_off))
+                    pe2 = max(0, min(127, pe + pan_off))
+                    copied.append((st2, dur, pit, vel2, pn2, rev, vs, ve, pe2, art, syn_staff))
+                out[(syn_staff, chan)] = copied
+        return out
+
+    notes = _expand_sfz_ensemble(notes)
+
+#-----------------------------------------------------------------------------
     # Aggregate notes across all channels that share the same instrument name.
     # Multiple voices/parts of one instrument use distinct MIDI channels, so all
     # of an instrument's channels must be rolled into a single CSV (not
