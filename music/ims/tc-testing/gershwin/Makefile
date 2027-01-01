@@ -85,7 +85,7 @@ MC_ARGS ?= --platochars ${PAGES} ${MEASURES} ${VOICES}
 # -CC			Include comments from within macros in preprocessed output.
 # -traditional-cpp	Enable some traditional CPP emulation.
 #
-CPP=gcc -E -x c -nostdinc -C -CC -Wno-error -Wno-extra -traditional-cpp
+CPP=gcc -E -x c -Wno-invalid-pp-token -nostdinc -C -CC -Wno-error -Wno-extra -traditional-cpp
 #-----------------------------------------------------------------------------
 # SFZ (VPO sampler) pipeline: real orchestral samples via sfizz_render
 #   make sfz       - render SONGS to sfz-mix/*.wav

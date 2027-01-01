@@ -56,7 +56,7 @@ FS2ASS      = ../../fs2ass
 # -s nn = page scale to (default 0.75) = %%scale.
 ABCM2PS_ARGS = -M -b 1 $< -i -N 2 -j 1
 #-----------------------------------------------------------------------------
-CPP=gcc -E -x c -undef -Wundef -Werror -nostdinc -C -CC -traditional-cpp
+CPP=gcc -E -x c -undef -Wundef -Werror -Wno-invalid-pp-token -nostdinc -C -CC -traditional-cpp
 MC_ARGS ?=
 #-- MC_ARGS ?= --warn_octave_accidental ${PAGES} ${MEASURES} ${VOICES} ${WHICH}
 #-- MC_ARGS += --one

@@ -7,7 +7,7 @@ MEASURES =
 VOICES =
 AUTO_STAVES ?= yes
 #-----------------------------------------------------------------------------
-CPP=gcc -E -x c -undef -Wundef -Werror -nostdinc -C -CC -traditional-cpp
+CPP=gcc -E -x c -undef -Wundef -Werror -Wno-invalid-pp-token -nostdinc -C -CC -traditional-cpp
 MC_ARGS ?= ${PAGES} ${MEASURES} ${VOICES}
 #++ MC_ARGS ?= --warn_octave_accidental ${PAGES} ${MEASURES} ${VOICES}
 #-- MC_ARGS += --one
