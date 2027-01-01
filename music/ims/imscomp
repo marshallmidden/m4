@@ -918,10 +918,8 @@ _RE_CPP_LINE = re.compile(r'^# ([0-9]+) "([^"]+)".*$')
 _RE_WORD_BOUNDARY = re.compile(r'^\w+')
 
 import readline
-import shlex
 import sys
 import random
-import copy
 #-- import pprint
 #-- # Usage:   pprint.pprint(v_t_lines, width=110, sort_dicts=False)
 
@@ -4159,7 +4157,6 @@ def print_out_abc() -> None:
 
 def print_measure_vh_header(m, l_meter, l_clef, l_instrument, l_vl, l_txt, l_ky, l_tempo, l_t_n_l, l_pitch) -> None:
     """Output the header for a measure in vertical or horizontal format."""
-    global vol
     global measure_meter                # Each measure change can have a different meter.
     global measurelinecomment
     global clef
@@ -4332,7 +4329,6 @@ def print_measure_vh_header(m, l_meter, l_clef, l_instrument, l_vl, l_txt, l_ky,
 def print_out_notes_v_or_h(m, print_line) -> None:
     """Output notes for a single measure in vertical or horizontal format."""
     global args
-    global vol
     global bufs
     global args
     global voices_to_do
@@ -4532,7 +4528,6 @@ def print_out_v_or_h() -> None:
 # ----------------------------------------------------------------------------
 def print_measure_staves_header(m, l_meter, l_clef, l_instrument, l_vl, l_txt, l_ky, l_tempo, l_t_n_l, l_pitch, staff_order, l_pan, l_intensity, l_reverb, l_ky_pv=None, l_xp=None) -> None:
     """Output the header for a measure in staves format, using staff names."""
-    global vol
     global measure_meter
     global measurelinecomment
     global clef
@@ -6206,7 +6201,6 @@ def print_header() -> None:
     global tempo_note_default
     global tempo_note_length_now          # length of a beat (note)
     global args
-    global vol
     global bars
     global key_voice
     global key_default
@@ -7758,7 +7752,6 @@ def apply_ensemble_duplication() -> None:
 
     # Process array_of_lines: duplicate events for ensemble channels.
     # Scale CC7 (intensity) by 1/sqrt(N) so N copies together match original level.
-    import math
     ensemble_scale = {}                  # channel -> 1/sqrt(N) factor.
     for orig_chan, copies in ensemble_copies.items():
         N = len(copies) + 1             # original + copies = total players.
@@ -7913,7 +7906,6 @@ def print_out_fluidsynth() -> None:
 
     max_midi_time = 0
 
-    voices = 0
     for i in array_of_lines:
         # "2, 5280, Note_on_c, 0, 43, 127"
         t = i.split(', ', 3)        # 4 elements.
@@ -7963,9 +7955,6 @@ def print_out_fluidsynth() -> None:
         else:
             print_error_no_line(f'Unexpected midi command - t="{t}"')
         # fi
-        if voices < int(t[0]):
-            voices = int(t[0])
-        # fi
         xxx = t[1] + ' ' + t[2] + ' ' + t[3]
         v_t_lines[t[0]].append(xxx)
     # rof
@@ -7973,10 +7962,7 @@ def print_out_fluidsynth() -> None:
         really_print_output(f'sleep {args.priming}')
     # fi
     current_time = -1
-    this_time = []
-    for v in range(0, voices+1):
-        this_time.append(0)
-    # rof
+    this_time = {int(v): 0 for v in v_t_lines}
     while current_time < max_midi_time:
         # Find smallest time difference.
         min_next = max_midi_time + 1
@@ -8053,8 +8039,6 @@ def print_out_sfzpipecsv() -> None:
     global volume
     global MIDICLICKSPERQUARTER
 
-    import os
-
     # Build reverse map: (voiceon, channel) -> instrument_name.
     # Keying by MIDI port+channel is wrong for drums: every drum instrument gets
     # its own port but they all share channel 9, so channel alone cannot pick the
@@ -8081,8 +8065,6 @@ def print_out_sfzpipecsv() -> None:
     tempo_s = 500000      # microseconds per quarter note (default 120 BPM)
     tempo_l = 4.0         # tempo note length
     ticks_per_quarter = MIDICLICKSPERQUARTER
-    time_sig_num = 4
-    time_sig_den = 4.0
 
     # Track controls (CC10 pan, CC91 reverb, CC11 expression) per (voiceon, chan)
     # so each note can carry the score's pan/reverb/expression state.
@@ -8247,14 +8229,6 @@ def print_out_sfzpipecsv() -> None:
             except (ValueError, IndexError):
                 pass
 
-        elif event_str.startswith('Time_signature, '):
-            try:
-                fields = event_str.split(', ')
-                time_sig_num = int(fields[1])
-                time_sig_den = 2 ** int(fields[2])
-            except (ValueError, IndexError):
-                pass
-
     # Ticks were converted to seconds above via tick_to_sec(), which accumulates
     # across tempo changes (see the tempo timeline / add_tempo()).
 
@@ -8387,7 +8361,6 @@ def pre_move_note_before(prev_m, m, voiceon, l, vel, intens, n, a, v, p) -> None
 def pre_shift_measure(prev_m, m) -> None:
     """Apply pre-shift timing adjustments to all notes in a measure."""
     global args
-    global vol
     global bufs
     global mlth                         # measure length dictionary
     global tlth
@@ -8515,7 +8488,6 @@ def check_staves_notes_order() -> None:
     global staves
     global meas
     global mlth
-    global vol
     global bufs
     global args
     global midi_value_to_note_sharp
@@ -8640,7 +8612,6 @@ def check_staves_notes_order() -> None:
 # ----------------------------------------------------------------------------
 def check_voices_without_notes() -> None:
     """Check for voices with no notes and fill them with rests."""
-    global vol
     global voices_having_notes
     global staff_name
 
@@ -8902,7 +8873,6 @@ def pass2() -> None:
     """Second pass: generate output in the selected format (ABC, MIDI CSV, FluidSynth, vertical, horizontal, or staves)."""
     global meas                             # measures
     global args
-    global vol
     global ifdepth
     global macro_defining
     global macro_name
@@ -10450,7 +10420,6 @@ def fill_1_voice_mlth(v, lth, original_line) -> None:
 
 def assign_another_voice(b4, where, original_line) -> None:
     """Assign an additional voice to an existing staff."""
-    global vol
     global measure_on
     global voices
     global staff_name
@@ -12530,7 +12499,6 @@ def do_encode(t_args: str | None, original_line: str) -> None:
 
     set_var_string(variable, strng, original_line)
 
-    need_to_decode = True
     tagtype = 0                                 # 0=none, 1=string, 2=note
     newstrng = ''                               # New string for string handling.
     newnumber = ''                              # Number(s) to append at end.
@@ -13212,7 +13180,6 @@ def do_key(t_args, original_line, keywordversuscommand = None):
     global key_default
     global key_voice
     global mlth
-    global vol
     global minor_key_to_major
     global staff_name
 
@@ -13564,7 +13531,6 @@ def do_loop(t_args: str | None, original_line: str) -> None:
     lvv = None
     li = None
     lfv = None
-    firstarg = None
     if t_args is None or t_args == '':
         pass
     else:
@@ -13841,7 +13807,6 @@ def do_measure(t_args: str | None, original_line: str) -> None:
     global measure_on
     global last_m
     global meas
-    global vol
     global vinstrument
     global reverb
     global pan
@@ -14175,7 +14140,6 @@ def do_middle_c(t_args: str | None, original_line: str) -> None:
         return
     # fi
     note_to_decode = t_args
-    temp3 = 0                                   # character pointer
     if note_to_decode[0] == '(':
         thenote, type_error = is_float(note_to_decode, is_float_number, False)
         if type_error is not None:
@@ -15403,7 +15367,6 @@ def do_tempo(t_args: str | None, original_line: str) -> None:
     global tempo_ramp_last_measure
     global measure_on
     global mlth
-    global vol
 
     if t_args is None or t_args == '':
         print_error("tempo does not have one or two arguments.", original_line)
@@ -15531,7 +15494,6 @@ def do_voice(t_args: str | None, original_line: str) -> None:
     global cis                          # non-zero if doing one voice only.
     global vinstrument
     global reverb
-    global vol
     global pan
     global intensity
     global measure_on
@@ -19136,8 +19098,6 @@ def do_a_note(temp1, rest, voiceon, prenote, postnote, w, tie_next, legato_next,
         # fi
     # fi
     # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
-    notdone = False
-    # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
     if typenote == trill_note:
         lth = get_trill_note(therest, voiceon, prenote, thenote, postnote, tie_next, legato_next, original_line)
         return lth, rest, '', ''                    # get next note for this voice (old way) (put_on_bufs)
@@ -20774,8 +20734,6 @@ def do_notes_for_staff(token, delimiter, next_tokens, original_line):
 #
 global multiple_staves_processes_once       # Does not do what you want! (Different proceses on each staff.)
 multiple_staves_processes_once = False
-global multiple_staves_processes_ooo        # Not same number of processes on staves. (WON'T WORK RIGHT EITHER!)
-multiple_staves_processes_ooo = False
 
 def do_staff_notes(command, delimiter, t_args, original_line):
     """Route staff-format notes to the appropriate handler."""
@@ -20789,7 +20747,6 @@ def do_staff_notes(command, delimiter, t_args, original_line):
     global staff_name
     global in_chord                             # 0 if false, -1 for true. (Matches tutor.)
     global multiple_staves_processes_once       # Does not do what you want! (Different proceses on each staff.)
-    global multiple_staves_processes_ooo        # Not same number of processes on staves. (WON'T WORK RIGHT EITHER!)
 
 
     if len(command) > 1 and command[0] in ("'", '"'):
@@ -21381,7 +21338,6 @@ def readthefile() -> None:
 # Main program follows.
 def main() -> None:
     """Program entry point. Initialize global state, open files, and run the two-pass processing."""
-    import sys
     global header
     global meter
     global meter_value

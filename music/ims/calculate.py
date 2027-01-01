@@ -733,29 +733,29 @@ def compute_value(op: str, arg1: list, arg2: list) -> list:
 # End of compute_value
 
 #-----------------------------------------------------------------------------
-def quotes_eval(args: list) -> list:
-    """Evaluate a quoted string literal, returning it as a CHAR token."""
-#PRINT    print("quotes_eval - Entering args='{}'".format(args), file=sys.stderr, flush=True) # PRINT
-    if args is None or len(args) != 3:
-        return [ 'ERROR - quotes_eval wrong number of arguments, args={}'.format(args), None ]
-    # fi
-    a0 = args[0]
-    a1 = args[1]
-    a2 = args[2]
-    if isinstance(a0, SymbolDesc) or type(a1) != SymbolDesc or isinstance(a2, SymbolDesc):
-        return [ 'ERROR - quotes_eval args={}'.format(args), None ]
-    elif a0[0] != 'NUMBER':
-        return [ 'ERROR - quotes_eval first argument is not a NUMBER, args={}'.format(args), None ]
-    elif a2[0] == 'NUMBER':
-#--        value = [ 'COMMA', [ int(a0[1]), int(a2[1]) ] ]
-        return [ 'ERROR - quotes_eval second argument is a NUMBER, args={} going COMMA?'.format(args), None ]
-    elif a2[0] == 'COMMA':
-#--        value = [ 'COMMA', [ int(a0[1]) ] + a2[1] ]
-        return [ 'ERROR - quotes_eval second argument is a COMMA, args={} going COMMA?'.format(args), None ]
-    # fi
-    return [ 'ERROR - quotes_eval unexpected args={}'.format(args), None ]
-# End of quotes_eval
-
+#-- def quotes_eval(args: list) -> list:
+#--     """Evaluate a quoted string literal, returning it as a CHAR token."""
+#-- #PRINT    print("quotes_eval - Entering args='{}'".format(args), file=sys.stderr, flush=True) # PRINT
+#--     if args is None or len(args) != 3:
+#--         return [ 'ERROR - quotes_eval wrong number of arguments, args={}'.format(args), None ]
+#--     # fi
+#--     a0 = args[0]
+#--     a1 = args[1]
+#--     a2 = args[2]
+#--     if isinstance(a0, SymbolDesc) or type(a1) != SymbolDesc or isinstance(a2, SymbolDesc):
+#--         return [ 'ERROR - quotes_eval args={}'.format(args), None ]
+#--     elif a0[0] != 'NUMBER':
+#--         return [ 'ERROR - quotes_eval first argument is not a NUMBER, args={}'.format(args), None ]
+#--     elif a2[0] == 'NUMBER':
+#-- #--        value = [ 'COMMA', [ int(a0[1]), int(a2[1]) ] ]
+#--         return [ 'ERROR - quotes_eval second argument is a NUMBER, args={} going COMMA?'.format(args), None ]
+#--     elif a2[0] == 'COMMA':
+#-- #--        value = [ 'COMMA', [ int(a0[1]) ] + a2[1] ]
+#--         return [ 'ERROR - quotes_eval second argument is a COMMA, args={} going COMMA?'.format(args), None ]
+#--     # fi
+#--     return [ 'ERROR - quotes_eval unexpected args={}'.format(args), None ]
+#-- # End of quotes_eval
+#-- 
 #-----------------------------------------------------------------------------
 def binary_eval(args: list) -> list:
     """Evaluate a binary expression: look up both operands and apply the operator."""
@@ -1018,7 +1018,7 @@ def get_tokens_from_char(strng: str, start: int, lth: int) -> str:
         new.append(x)
     # rof
 #PRINT    print("get_tokens_from_char - #1", file=sys.stderr, flush=True)  # PRINT
-    if len(new) < start:
+    if start >= len(new):
         return ''
     # fi
     if lth is None:
@@ -1791,7 +1791,7 @@ def cexp_parser() -> None:
     #                    oper,                         lprio, rprio, eval
     # Assignment.
     register_postsymbol('=',                               5,   4)                      # r to l
-    register_presymbol('"' + "'",                          6,   7, quotes_eval)         # quotes to eoln
+#--    register_presymbol('"' + "'",                          6,   7, quotes_eval)         # quotes to eoln
     # Special, dimensions, functions.
     register_postsymbol(',',                              11,  10)                      # l to r
     # Special, character string token limiting.
