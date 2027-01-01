@@ -400,17 +400,12 @@ def get_value(arg: list) -> list:
         where_value = warray[numarry_values][idx]
         where_type = warray[numarry_value_type][idx]
         if where_type is None:
-            arg[0] = 'CHAR'
-            arg[1] = None
+            return [ 'CHAR', None ]
         elif where_type == type_is_number:
-            arg[0] = 'NUMBER'
-            arg[1] = float(where_value)
+            return [ 'NUMBER', float(where_value) ]
         else:
-            arg[0] = 'CHAR'
-            arg[1] = where_value
+            return [ 'CHAR', where_value ]
         # fi
-#PRINT        print("get_value - #f", file=sys.stderr, flush=True)  # PRINT
-        return arg
     elif arg[0] != 'ID':
 #PRINT        print("get_value - #g", file=sys.stderr, flush=True)  # PRINT
         return [ "ERROR - get_value - unrecognized variable type='{}'".format(arg), None ]
@@ -436,14 +431,10 @@ def get_value(arg: list) -> list:
     elif maxwary[numarry_value_type][0] is None:
         return [ "ERROR - get_value - variable is not set yet - '{}'".format(arg), None ]
     elif maxwary[numarry_value_type][0] == type_is_number:
-        arg[0] = 'NUMBER'
-        arg[1] = float(maxwary[numarry_values][0])
+        return [ 'NUMBER', float(maxwary[numarry_values][0]) ]
     else:
-        arg[0] = 'CHAR'
-        arg[1] = str(maxwary[numarry_values][0])
+        return [ 'CHAR', str(maxwary[numarry_values][0]) ]
     # fi
-#PRINT    print("get_value - #z arg[1]='{}'".format(arg[1]), file=sys.stderr, flush=True)  # PRINT
-    return arg
 # End of get_value
 
 #-----------------------------------------------------------------------------
@@ -795,16 +786,14 @@ def unary_eval(args: list) -> list:
             return [ "ERROR - Argument2 is None arg1='{}'".format(arg1), None ]
         elif arg1[0].startswith('ERROR'):
             return arg1
-        elif arg1[0] != 'NUMBER':
-            arg1[0], arg1[1] = fix_to_number(arg1[0], arg1[1])
-            if arg1[0] != 'NUMBER':
-                return [ "ERROR - Argument2 is not a Number arg1='{}'".format(arg1), None ]
-            # fi
+        kind, val = fix_to_number(arg1[0], arg1[1])
+        if kind != 'NUMBER':
+            return [ "ERROR - Argument2 is not a Number arg1='{}'".format([kind, val]), None ]
         # fi
         if op == '-':
-            arg1[1] = 0.0 - arg1[1]
+            val = 0.0 - val
         # fi
-        return [ arg1 ]
+        return [ [ 'NUMBER', val ] ]
     elif type(args[0]) != SymbolDesc and isinstance(args[1], SymbolDesc):
         return [ 'ERROR - unary_eval post args={}'.format(args), None ]
     # fi
@@ -1619,7 +1608,7 @@ def f_defined(arg: list) -> list:
     val = arg[1]
     if which in [ 'NUMBER', 'CHAR', 'COMMA']:
         return ['NUMBER', -1.0]                 # True
-    elif len(which) > 8 and which[0:8] == 'ERROR - ':
+    elif which.startswith('ERROR - '):
         return ['NUMBER', 0.0]                  # False
     else:
         print(f'f_defined - UNKNOWN TYPE={which} len(which)={len(which)} which[0:8]={which[0:8]}', file=sys.stderr, flush=True)
